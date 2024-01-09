@@ -1,31 +1,70 @@
 package otlp
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
-type ExportTraceServiceRequest struct {
-	ResourceSpans []ResourceSpans `json:"resourceSpans"`
+type FlexUint64 uint64
+
+func (f *FlexUint64) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = 0
+		return nil
+	}
+	if strings.HasPrefix(trimmed, "\"") && strings.HasSuffix(trimmed, "\"") {
+		unquoted, err := strconv.Unquote(trimmed)
+		if err != nil {
+			return err
+		}
+		if unquoted == "" {
+			*f = 0
+			return nil
+		}
+		v, err := strconv.ParseUint(unquoted, 10, 64)
+		if err != nil {
+			return err
+		}
+		*f = FlexUint64(v)
+		return nil
+	}
+	v, err := strconv.ParseUint(trimmed, 10, 64)
+	if err != nil {
+		return err
+	}
+	*f = FlexUint64(v)
+	return nil
 }
 
-type ResourceSpans struct {
-	Resource   Resource     `json:"resource"`
-	ScopeSpans []ScopeSpans `json:"scopeSpans"`
-}
+type FlexInt64 int64
 
-type Resource struct {
-	Attributes []KeyValue `json:"attributes"`
-}
-
-type ScopeSpans struct {
-	Scope InstrumentationScope `json:"scope"`
-	Spans []RawSpan            `json:"spans"`
-}
-
-type InstrumentationScope struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+func (f *FlexInt64) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = 0
+		return nil
+	}
+	if strings.HasPrefix(trimmed, "\"") && strings.HasSuffix(trimmed, "\"") {
+		unquoted, err := strconv.Unquote(trimmed)
+		if err != nil {
+			return err
+		}
+		v, err := strconv.ParseInt(unquoted, 10, 64)
+		if err != nil {
+			return err
+		}
+		*f = FlexInt64(v)
+		return nil
+	}
+	v, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return err
+	}
+	*f = FlexInt64(v)
+	return nil
 }
 
 type RawSpan struct {
@@ -34,8 +73,8 @@ type RawSpan struct {
 	ParentSpanID      string     `json:"parentSpanId"`
 	Name              string     `json:"name"`
 	Kind              int        `json:"kind"`
-	StartTimeUnixNano uint64     `json:"startTimeUnixNano,string"`
-	EndTimeUnixNano   uint64     `json:"endTimeUnixNano,string"`
+	StartTimeUnixNano FlexUint64 `json:"startTimeUnixNano"`
+	EndTimeUnixNano   FlexUint64 `json:"endTimeUnixNano"`
 	Attributes        []KeyValue `json:"attributes"`
 	Status            SpanStatus `json:"status"`
 }
@@ -51,10 +90,10 @@ type KeyValue struct {
 }
 
 type AnyValue struct {
-	StringValue *string  `json:"stringValue,omitempty"`
-	IntValue    *int64   `json:"intValue,omitempty,string"`
-	DoubleValue *float64 `json:"doubleValue,omitempty"`
-	BoolValue   *bool    `json:"boolValue,omitempty"`
+	StringValue *string    `json:"stringValue,omitempty"`
+	IntValue    *FlexInt64 `json:"intValue,omitempty"`
+	DoubleValue *float64   `json:"doubleValue,omitempty"`
+	BoolValue   *bool      `json:"boolValue,omitempty"`
 }
 
 func (a AnyValue) String() string {
@@ -62,7 +101,7 @@ func (a AnyValue) String() string {
 	case a.StringValue != nil:
 		return *a.StringValue
 	case a.IntValue != nil:
-		return strconv.FormatInt(*a.IntValue, 10)
+		return strconv.FormatInt(int64(*a.IntValue), 10)
 	case a.DoubleValue != nil:
 		return strconv.FormatFloat(*a.DoubleValue, 'f', -1, 64)
 	case a.BoolValue != nil:
