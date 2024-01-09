@@ -1,0 +1,17 @@
+node_modules/
+web/node_modules/
+package-lock.json
+web/package-lock.json
+dist/
+web/dist/
+.next/
+build/
+coverage/
+bin/
+*.wal
+*.db
+*.sqlite
+.venv/
+__pycache__/
+.pytest_cache/
+.env
