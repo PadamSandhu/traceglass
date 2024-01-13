@@ -131,3 +131,38 @@ type NormalizedSpan struct {
 	HTTPMethod        string            `json:"httpMethod,omitempty"`
 	HTTPStatusCode    int               `json:"httpStatusCode,omitempty"`
 }
+
+type ExportLogsServiceRequest struct {
+	ResourceLogs []ResourceLogs `json:"resourceLogs"`
+}
+
+type ResourceLogs struct {
+	Resource  Resource    `json:"resource"`
+	ScopeLogs []ScopeLogs `json:"scopeLogs"`
+}
+
+type ScopeLogs struct {
+	Scope      InstrumentationScope `json:"scope"`
+	LogRecords []RawLogRecord       `json:"logRecords"`
+}
+
+type RawLogRecord struct {
+	TimeUnixNano         FlexUint64 `json:"timeUnixNano"`
+	ObservedTimeUnixNano FlexUint64 `json:"observedTimeUnixNano"`
+	SeverityNumber       int        `json:"severityNumber"`
+	SeverityText         string     `json:"severityText"`
+	Body                 AnyValue   `json:"body"`
+	Attributes           []KeyValue `json:"attributes"`
+	TraceID              string     `json:"traceId"`
+	SpanID               string     `json:"spanId"`
+}
+
+type NormalizedLog struct {
+	TraceID      string            `json:"traceId"`
+	SpanID       string            `json:"spanId,omitempty"`
+	ServiceName  string            `json:"serviceName"`
+	TimeUnixNano uint64            `json:"timeUnixNano"`
+	Severity     string            `json:"severity"`
+	Body         string            `json:"body"`
+	Attributes   map[string]string `json:"attributes,omitempty"`
+}
