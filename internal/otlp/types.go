@@ -67,6 +67,60 @@ func (f *FlexInt64) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type FlexStatusCode int
+
+func (f *FlexStatusCode) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = 0
+		return nil
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		switch strings.ToUpper(strings.TrimSpace(s)) {
+		case "STATUS_CODE_OK", "OK", "1":
+			*f = 1
+		case "STATUS_CODE_ERROR", "ERROR", "2":
+			*f = 2
+		default:
+			*f = 0
+		}
+		return nil
+	}
+	var v int
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*f = FlexStatusCode(v)
+	return nil
+}
+
+type ExportTraceServiceRequest struct {
+	ResourceSpans []ResourceSpans `json:"resourceSpans"`
+}
+
+type ResourceSpans struct {
+	Resource   Resource     `json:"resource"`
+	ScopeSpans []ScopeSpans `json:"scopeSpans"`
+}
+
+type Resource struct {
+	Attributes []KeyValue `json:"attributes"`
+}
+
+type ScopeSpans struct {
+	Scope InstrumentationScope `json:"scope"`
+	Spans []RawSpan            `json:"spans"`
+}
+
+type InstrumentationScope struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
 type RawSpan struct {
 	TraceID           string     `json:"traceId"`
 	SpanID            string     `json:"spanId"`
@@ -76,12 +130,44 @@ type RawSpan struct {
 	StartTimeUnixNano FlexUint64 `json:"startTimeUnixNano"`
 	EndTimeUnixNano   FlexUint64 `json:"endTimeUnixNano"`
 	Attributes        []KeyValue `json:"attributes"`
+	Events            []RawEvent `json:"events"`
 	Status            SpanStatus `json:"status"`
 }
 
+type RawEvent struct {
+	TimeUnixNano FlexUint64 `json:"timeUnixNano"`
+	Name         string     `json:"name"`
+	Attributes   []KeyValue `json:"attributes"`
+}
+
 type SpanStatus struct {
-	Message string `json:"message"`
-	Code    int    `json:"code"`
+	Message string         `json:"message"`
+	Code    FlexStatusCode `json:"code"`
+}
+
+type ExportLogsServiceRequest struct {
+	ResourceLogs []ResourceLogs `json:"resourceLogs"`
+}
+
+type ResourceLogs struct {
+	Resource  Resource    `json:"resource"`
+	ScopeLogs []ScopeLogs `json:"scopeLogs"`
+}
+
+type ScopeLogs struct {
+	Scope      InstrumentationScope `json:"scope"`
+	LogRecords []RawLogRecord       `json:"logRecords"`
+}
+
+type RawLogRecord struct {
+	TimeUnixNano         FlexUint64 `json:"timeUnixNano"`
+	ObservedTimeUnixNano FlexUint64 `json:"observedTimeUnixNano"`
+	SeverityNumber       int        `json:"severityNumber"`
+	SeverityText         string     `json:"severityText"`
+	Body                 AnyValue   `json:"body"`
+	Attributes           []KeyValue `json:"attributes"`
+	TraceID              string     `json:"traceId"`
+	SpanID               string     `json:"spanId"`
 }
 
 type KeyValue struct {
@@ -111,6 +197,12 @@ func (a AnyValue) String() string {
 	}
 }
 
+type SpanEvent struct {
+	TimeUnixNano uint64            `json:"timeUnixNano"`
+	Name         string            `json:"name"`
+	Attributes   map[string]string `json:"attributes,omitempty"`
+}
+
 type NormalizedSpan struct {
 	TraceID           string            `json:"traceId"`
 	SpanID            string            `json:"spanId"`
@@ -125,36 +217,12 @@ type NormalizedSpan struct {
 	StatusCode        string            `json:"statusCode"`
 	StatusMessage     string            `json:"statusMessage,omitempty"`
 	Attributes        map[string]string `json:"attributes,omitempty"`
+	Events            []SpanEvent       `json:"events,omitempty"`
 	DBStatement       string            `json:"dbStatement,omitempty"`
 	DBSystem          string            `json:"dbSystem,omitempty"`
 	HTTPRoute         string            `json:"httpRoute,omitempty"`
 	HTTPMethod        string            `json:"httpMethod,omitempty"`
 	HTTPStatusCode    int               `json:"httpStatusCode,omitempty"`
-}
-
-type ExportLogsServiceRequest struct {
-	ResourceLogs []ResourceLogs `json:"resourceLogs"`
-}
-
-type ResourceLogs struct {
-	Resource  Resource    `json:"resource"`
-	ScopeLogs []ScopeLogs `json:"scopeLogs"`
-}
-
-type ScopeLogs struct {
-	Scope      InstrumentationScope `json:"scope"`
-	LogRecords []RawLogRecord       `json:"logRecords"`
-}
-
-type RawLogRecord struct {
-	TimeUnixNano         FlexUint64 `json:"timeUnixNano"`
-	ObservedTimeUnixNano FlexUint64 `json:"observedTimeUnixNano"`
-	SeverityNumber       int        `json:"severityNumber"`
-	SeverityText         string     `json:"severityText"`
-	Body                 AnyValue   `json:"body"`
-	Attributes           []KeyValue `json:"attributes"`
-	TraceID              string     `json:"traceId"`
-	SpanID               string     `json:"spanId"`
 }
 
 type NormalizedLog struct {
