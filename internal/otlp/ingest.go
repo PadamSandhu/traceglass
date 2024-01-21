@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 )
+
+const maxIngestBytes = 16 << 20
 
 var (
 	ErrInvalidPayload = errors.New("invalid otlp json payload")
@@ -13,9 +16,13 @@ var (
 )
 
 func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
-	raw, err := io.ReadAll(r)
+	limited := io.LimitReader(r, maxIngestBytes+1)
+	raw, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxIngestBytes {
+		return nil, errors.New("payload exceeds 16MB limit")
 	}
 
 	var req ExportTraceServiceRequest
@@ -30,13 +37,15 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 		if svcName == "" {
 			svcName = "unknown-service"
 		}
+
 		for _, ss := range rs.ScopeSpans {
 			for _, sp := range ss.Spans {
-				traceID := strings.TrimSpace(sp.TraceID)
-				spanID := strings.TrimSpace(sp.SpanID)
+				traceID := normalizeHexID(sp.TraceID)
+				spanID := normalizeHexID(sp.SpanID)
 				if traceID == "" || spanID == "" {
 					return nil, ErrMissingTraceID
 				}
+
 				attrs := mergeAttributes(resAttrs, sp.Attributes)
 				startNs := uint64(sp.StartTimeUnixNano)
 				endNs := uint64(sp.EndTimeUnixNano)
@@ -44,10 +53,29 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 				if endNs >= startNs {
 					durNs = endNs - startNs
 				}
+
+				httpStatus := 0
+				if codeStr := firstNonEmpty(attrs["http.status_code"], attrs["http.response.status_code"]); codeStr != "" {
+					if parsed, convErr := strconv.Atoi(codeStr); convErr == nil {
+						httpStatus = parsed
+					}
+				}
+
+				statusCode := spanStatusLabel(int(sp.Status.Code))
+
+				events := make([]SpanEvent, 0, len(sp.Events))
+				for _, ev := range sp.Events {
+					events = append(events, SpanEvent{
+						TimeUnixNano: uint64(ev.TimeUnixNano),
+						Name:         ev.Name,
+						Attributes:   flattenAttributes(ev.Attributes),
+					})
+				}
+
 				out = append(out, NormalizedSpan{
 					TraceID:           traceID,
 					SpanID:            spanID,
-					ParentSpanID:      strings.TrimSpace(sp.ParentSpanID),
+					ParentSpanID:      normalizeHexID(sp.ParentSpanID),
 					ServiceName:       svcName,
 					ScopeName:         ss.Scope.Name,
 					Name:              sp.Name,
@@ -55,9 +83,15 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 					StartTimeUnixNano: startNs,
 					EndTimeUnixNano:   endNs,
 					DurationNs:        durNs,
-					StatusCode:        spanStatusLabel(int(sp.Status.Code)),
+					StatusCode:        statusCode,
 					StatusMessage:     sp.Status.Message,
 					Attributes:        attrs,
+					Events:            events,
+					DBStatement:       attrs["db.statement"],
+					DBSystem:          attrs["db.system"],
+					HTTPRoute:         firstNonEmpty(attrs["http.route"], attrs["url.path"], attrs["http.target"]),
+					HTTPMethod:        firstNonEmpty(attrs["http.method"], attrs["http.request.method"]),
+					HTTPStatusCode:    httpStatus,
 				})
 			}
 		}
@@ -93,7 +127,14 @@ func mergeAttributes(resourceAttrs map[string]string, spanKVs []KeyValue) map[st
 		}
 		m[kv.Key] = kv.Value.String()
 	}
+	if len(m) == 0 {
+		return nil
+	}
 	return m
+}
+
+func normalizeHexID(raw string) string {
+	return strings.TrimSpace(raw)
 }
 
 func spanKindLabel(kind int) string {
@@ -123,3 +164,4 @@ func spanStatusLabel(code int) string {
 		return "UNSET"
 	}
 }
+
