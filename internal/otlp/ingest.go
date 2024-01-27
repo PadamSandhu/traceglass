@@ -16,9 +16,13 @@ var (
 )
 
 func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
-	raw, err := io.ReadAll(r)
+	limited := io.LimitReader(r, maxIngestBytes+1)
+	raw, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxIngestBytes {
+		return nil, errors.New("payload exceeds 16MB limit")
 	}
 
 	var req ExportTraceServiceRequest
@@ -96,9 +100,13 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 }
 
 func DecodeLogsRequest(r io.Reader) ([]NormalizedLog, error) {
-	raw, err := io.ReadAll(r)
+	limited := io.LimitReader(r, maxIngestBytes+1)
+	raw, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxIngestBytes {
+		return nil, errors.New("payload exceeds 16MB limit")
 	}
 
 	var req ExportLogsServiceRequest
@@ -175,7 +183,11 @@ func mergeAttributes(resourceAttrs map[string]string, spanKVs []KeyValue) map[st
 }
 
 func normalizeHexID(raw string) string {
-	return strings.TrimSpace(raw)
+	cleaned := strings.ToLower(strings.TrimSpace(raw))
+	if cleaned == "" || strings.Trim(cleaned, "0") == "" {
+		return ""
+	}
+	return cleaned
 }
 
 func spanKindLabel(kind int) string {
