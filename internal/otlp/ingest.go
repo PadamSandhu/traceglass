@@ -16,13 +16,9 @@ var (
 )
 
 func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
-	limited := io.LimitReader(r, maxIngestBytes+1)
-	raw, err := io.ReadAll(limited)
+	raw, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
-	}
-	if len(raw) > maxIngestBytes {
-		return nil, errors.New("payload exceeds 16MB limit")
 	}
 
 	var req ExportTraceServiceRequest
@@ -99,6 +95,51 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 	return out, nil
 }
 
+func DecodeLogsRequest(r io.Reader) ([]NormalizedLog, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+
+	var req ExportLogsServiceRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, ErrInvalidPayload
+	}
+
+	var out []NormalizedLog
+	for _, rl := range req.ResourceLogs {
+		resAttrs := flattenAttributes(rl.Resource.Attributes)
+		svcName := resAttrs["service.name"]
+		if svcName == "" {
+			svcName = "unknown-service"
+		}
+
+		for _, sl := range rl.ScopeLogs {
+			for _, rec := range sl.LogRecords {
+				traceID := normalizeHexID(rec.TraceID)
+				if traceID == "" {
+					continue
+				}
+				ts := uint64(rec.TimeUnixNano)
+				sev := strings.ToUpper(strings.TrimSpace(rec.SeverityText))
+				if sev == "" {
+					sev = severityLabel(rec.SeverityNumber)
+				}
+				out = append(out, NormalizedLog{
+					TraceID:      traceID,
+					SpanID:       normalizeHexID(rec.SpanID),
+					ServiceName:  svcName,
+					TimeUnixNano: ts,
+					Severity:     sev,
+					Body:         rec.Body.String(),
+					Attributes:   mergeAttributes(resAttrs, rec.Attributes),
+				})
+			}
+		}
+	}
+	return out, nil
+}
+
 func flattenAttributes(kvs []KeyValue) map[string]string {
 	if len(kvs) == 0 {
 		return nil
@@ -165,3 +206,28 @@ func spanStatusLabel(code int) string {
 	}
 }
 
+func severityLabel(num int) string {
+	switch {
+	case num >= 21:
+		return "FATAL"
+	case num >= 17:
+		return "ERROR"
+	case num >= 13:
+		return "WARN"
+	case num >= 9:
+		return "INFO"
+	case num >= 5:
+		return "DEBUG"
+	default:
+		return "TRACE"
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
