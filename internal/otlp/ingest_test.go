@@ -88,3 +88,55 @@ func TestDecodeTraceRequestStringAndNumericTimestamps(t *testing.T) {
 	}
 }
 
+func TestDecodeTraceRequestValidationErrors(t *testing.T) {
+	if _, err := DecodeTraceRequest(strings.NewReader("{bad json")); err == nil {
+		t.Fatal("expected error for malformed json")
+	}
+
+	missingID := `{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"","spanId":"abc"}]}]}]}`
+	if _, err := DecodeTraceRequest(strings.NewReader(missingID)); err != ErrMissingTraceID {
+		t.Fatalf("expected ErrMissingTraceID, got %v", err)
+	}
+}
+
+func TestDecodeLogsRequest(t *testing.T) {
+	payload := `{
+		"resourceLogs": [{
+			"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "inventory-svc"}}]},
+			"scopeLogs": [{
+				"logRecords": [
+					{
+						"timeUnixNano": "1704740000015000000",
+						"severityNumber": 17,
+						"body": {"stringValue": "stock lock contention on sku-882"},
+						"traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+						"spanId": "b7ad6b7169203331",
+						"attributes": [{"key": "sku", "value": {"stringValue": "SKU-882"}}]
+					},
+					{
+						"timeUnixNano": "1704740000016000000",
+						"severityText": "warn",
+						"body": {"stringValue": "uncorrelated health probe"}
+					}
+				]
+			}]
+		}]
+	}`
+
+	logs, err := DecodeLogsRequest(strings.NewReader(payload))
+	if err != nil {
+		t.Fatalf("unexpected log decode error: %v", err)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 trace-correlated log, got %d", len(logs))
+	}
+	if logs[0].Severity != "ERROR" {
+		t.Fatalf("expected ERROR severity from severityNumber 17, got %q", logs[0].Severity)
+	}
+	if logs[0].TimeUnixNano != 1704740000015000000 {
+		t.Fatalf("unexpected log timestamp, got %d", logs[0].TimeUnixNano)
+	}
+	if logs[0].Attributes["sku"] != "SKU-882" {
+		t.Fatalf("expected log attribute sku, got %+v", logs[0].Attributes)
+	}
+}
