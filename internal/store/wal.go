@@ -90,7 +90,7 @@ func (w *WAL) Replay() ([]otlp.NormalizedSpan, []otlp.NormalizedLog, error) {
 		}
 		var rec walRecord
 		if err := json.Unmarshal(line, &rec); err != nil {
-			return spans, logs, err
+			continue
 		}
 		spans = append(spans, rec.Spans...)
 		logs = append(logs, rec.Logs...)
