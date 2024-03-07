@@ -174,3 +174,144 @@ func FingerprintSQL(normalized string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
+func DetectNPlusOne(spans []otlp.NormalizedSpan, threshold int, maxGapNs uint64) []NPlusOneWarning {
+	if threshold <= 0 {
+		threshold = DefaultNPlusOneThreshold
+	}
+	if maxGapNs == 0 {
+		maxGapNs = DefaultNPlusOneMaxGapNs
+	}
+
+	byID := make(map[string]otlp.NormalizedSpan, len(spans))
+	for _, sp := range spans {
+		byID[sp.SpanID] = sp
+	}
+
+	type groupKey struct {
+		parentKey string
+		fpHash    string
+	}
+	type groupData struct {
+		normalized string
+		spans      []otlp.NormalizedSpan
+	}
+
+	groups := make(map[groupKey]*groupData)
+	for _, sp := range spans {
+		if strings.TrimSpace(sp.DBStatement) == "" {
+			continue
+		}
+		norm := NormalizeSQL(sp.DBStatement)
+		if norm == "" {
+			continue
+		}
+		fp := FingerprintSQL(norm)
+		pKey := sp.ParentSpanID
+		if pKey == "" {
+			pKey = "__root__:" + sp.ServiceName
+		}
+		k := groupKey{parentKey: pKey, fpHash: fp}
+		g, ok := groups[k]
+		if !ok {
+			g = &groupData{normalized: norm}
+			groups[k] = g
+		}
+		g.spans = append(g.spans, sp)
+	}
+
+	var warnings []NPlusOneWarning
+	for k, g := range groups {
+		if len(g.spans) < threshold {
+			continue
+		}
+		sort.Slice(g.spans, func(i, j int) bool {
+			if g.spans[i].StartTimeUnixNano != g.spans[j].StartTimeUnixNano {
+				return g.spans[i].StartTimeUnixNano < g.spans[j].StartTimeUnixNano
+			}
+			return g.spans[i].SpanID < g.spans[j].SpanID
+		})
+
+		run := []otlp.NormalizedSpan{g.spans[0]}
+		prevEnd := g.spans[0].EndTimeUnixNano
+		var maxObservedGap uint64
+
+		flushRun := func(items []otlp.NormalizedSpan, observedGap uint64) {
+			if len(items) < threshold {
+				return
+			}
+			var totalDur uint64
+			spanIDs := make([]string, 0, len(items))
+			for _, it := range items {
+				totalDur += it.DurationNs
+				spanIDs = append(spanIDs, it.SpanID)
+			}
+			parentName := items[0].Name
+			svcName := items[0].ServiceName
+			parentSpanID := items[0].ParentSpanID
+			if parent, ok := byID[parentSpanID]; ok {
+				parentName = parent.Name
+				svcName = parent.ServiceName
+			}
+			warnings = append(warnings, NPlusOneWarning{
+				FingerprintHash: k.fpHash,
+				NormalizedSQL:   g.normalized,
+				SampleSQL:       items[0].DBStatement,
+				ParentSpanID:    parentSpanID,
+				ParentSpanName:  parentName,
+				ServiceName:     svcName,
+				Count:           len(items),
+				TotalDurationNs: totalDur,
+				MaxGapNs:        observedGap,
+				SpanIDs:         spanIDs,
+			})
+		}
+
+		for i := 1; i < len(g.spans); i++ {
+			cur := g.spans[i]
+			var gap uint64
+			if cur.StartTimeUnixNano > prevEnd {
+				gap = cur.StartTimeUnixNano - prevEnd
+			}
+			if gap <= maxGapNs {
+				if gap > maxObservedGap {
+					maxObservedGap = gap
+				}
+				run = append(run, cur)
+				if cur.EndTimeUnixNano > prevEnd {
+					prevEnd = cur.EndTimeUnixNano
+				}
+			} else {
+				flushRun(run, maxObservedGap)
+				run = []otlp.NormalizedSpan{cur}
+				prevEnd = cur.EndTimeUnixNano
+				maxObservedGap = 0
+			}
+		}
+		flushRun(run, maxObservedGap)
+	}
+
+	sort.Slice(warnings, func(i, j int) bool {
+		if warnings[i].Count != warnings[j].Count {
+			return warnings[i].Count > warnings[j].Count
+		}
+		if warnings[i].TotalDurationNs != warnings[j].TotalDurationNs {
+			return warnings[i].TotalDurationNs > warnings[j].TotalDurationNs
+		}
+		return warnings[i].FingerprintHash < warnings[j].FingerprintHash
+	})
+
+	return warnings
+}
+
+func isDigit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+
+func isIdentStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+func isIdentPart(b byte) bool {
+	return isIdentStart(b) || isDigit(b)
+}
