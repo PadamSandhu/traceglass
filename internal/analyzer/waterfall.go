@@ -40,6 +40,11 @@ type TraceAnalysis struct {
 	Logs              []otlp.NormalizedLog `json:"logs"`
 }
 
+type interval struct {
+	start uint64
+	end   uint64
+}
+
 func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp.NormalizedLog, nplus1Threshold int) *TraceAnalysis {
 	analysis := &TraceAnalysis{
 		TraceID:          traceID,
@@ -47,6 +52,21 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 		Spans:            []WaterfallSpan{},
 		Logs:             []otlp.NormalizedLog{},
 	}
+
+	if len(rawSpans) == 0 && len(rawLogs) == 0 {
+		return analysis
+	}
+
+	logs := make([]otlp.NormalizedLog, len(rawLogs))
+	copy(logs, rawLogs)
+	sort.Slice(logs, func(i, j int) bool {
+		if logs[i].TimeUnixNano != logs[j].TimeUnixNano {
+			return logs[i].TimeUnixNano < logs[j].TimeUnixNano
+		}
+		return logs[i].Body < logs[j].Body
+	})
+	analysis.Logs = logs
+
 	if len(rawSpans) == 0 {
 		return analysis
 	}
@@ -67,14 +87,17 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 
 	childrenMap := make(map[string][]otlp.NormalizedSpan)
 	var roots []otlp.NormalizedSpan
+	orphanIDs := make(map[string]bool)
+
 	for _, sp := range spans {
 		if sp.ParentSpanID == "" {
 			roots = append(roots, sp)
 			continue
 		}
-		if _, ok := byID[sp.ParentSpanID]; ok {
+		if _, exists := byID[sp.ParentSpanID]; exists && sp.ParentSpanID != sp.SpanID {
 			childrenMap[sp.ParentSpanID] = append(childrenMap[sp.ParentSpanID], sp)
 		} else {
+			orphanIDs[sp.SpanID] = true
 			roots = append(roots, sp)
 		}
 	}
@@ -95,48 +118,152 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 	}
 
 	warnings := DetectNPlusOne(spans, nplus1Threshold, DefaultNPlusOneMaxGapNs)
-	nplusOneIDs := make(map[string]bool)
+	nplusOneSpanIDs := make(map[string]bool)
 	for _, w := range warnings {
 		for _, id := range w.SpanIDs {
-			nplusOneIDs[id] = true
+			nplusOneSpanIDs[id] = true
 		}
 	}
 
+	criticalIDs := map[string]bool{}
+
 	ordered := make([]WaterfallSpan, 0, len(spans))
+	visited := make(map[string]bool, len(spans))
+
 	var walk func(sp otlp.NormalizedSpan, depth int)
 	walk = func(sp otlp.NormalizedSpan, depth int) {
+		visited[sp.SpanID] = true
+
+		childList := childrenMap[sp.SpanID]
+		childTime := mergedChildDuration(sp, childList)
+		selfTime := uint64(0)
+		if sp.DurationNs >= childTime {
+			selfTime = sp.DurationNs - childTime
+		}
+
+		skewDetected := false
+		var skewOffset int64
+		if sp.ParentSpanID != "" {
+			if parent, ok := byID[sp.ParentSpanID]; ok && sp.StartTimeUnixNano < parent.StartTimeUnixNano {
+				skewDetected = true
+				skewOffset = int64(sp.StartTimeUnixNano) - int64(parent.StartTimeUnixNano)
+				analysis.HasClockSkew = true
+			}
+		}
+
 		var fpHash, normSQL string
 		if strings.TrimSpace(sp.DBStatement) != "" {
 			normSQL = NormalizeSQL(sp.DBStatement)
 			fpHash = FingerprintSQL(normSQL)
 		}
+
+		var offset uint64
+		if sp.StartTimeUnixNano >= minStart {
+			offset = sp.StartTimeUnixNano - minStart
+		}
+
+		isOrphan := orphanIDs[sp.SpanID]
+		if isOrphan {
+			analysis.OrphanCount++
+		}
+
 		ordered = append(ordered, WaterfallSpan{
-			NormalizedSpan: sp,
-			Depth:          depth,
-			OffsetNs:       sp.StartTimeUnixNano - minStart,
-			SelfTimeNs:     sp.DurationNs,
-			SQLFingerprint: fpHash,
-			NormalizedSQL:  normSQL,
-			IsNPlusOne:     nplusOneIDs[sp.SpanID],
+			NormalizedSpan:    sp,
+			Depth:             depth,
+			OffsetNs:          offset,
+			SelfTimeNs:        selfTime,
+			ChildTimeNs:       childTime,
+			IsCriticalPath:    criticalIDs[sp.SpanID],
+			IsOrphan:          isOrphan,
+			ClockSkewDetected: skewDetected,
+			SkewOffsetNs:      skewOffset,
+			SQLFingerprint:    fpHash,
+			NormalizedSQL:     normSQL,
+			IsNPlusOne:        nplusOneSpanIDs[sp.SpanID],
 		})
-		for _, child := range childrenMap[sp.SpanID] {
+
+		for _, child := range childList {
 			walk(child, depth+1)
 		}
 	}
+
 	for _, r := range roots {
 		walk(r, 0)
 	}
+	for _, sp := range spans {
+		if !visited[sp.SpanID] {
+			walk(sp, 0)
+		}
+	}
 
-	analysis.RootService = roots[0].ServiceName
-	analysis.RootSpanName = roots[0].Name
+	primaryRoot := roots[0]
+	for _, r := range roots {
+		if !orphanIDs[r.SpanID] {
+			primaryRoot = r
+			break
+		}
+	}
+
+	analysis.RootService = primaryRoot.ServiceName
+	analysis.RootSpanName = primaryRoot.Name
 	analysis.StartTimeUnixNano = minStart
 	analysis.EndTimeUnixNano = maxEnd
-	analysis.DurationNs = maxEnd - minStart
+	if maxEnd >= minStart {
+		analysis.DurationNs = maxEnd - minStart
+	}
 	analysis.SpanCount = len(ordered)
 	analysis.ErrorCount = errorCount
 	analysis.HasError = errorCount > 0
 	analysis.HasNPlusOne = len(warnings) > 0
 	analysis.NPlusOneWarnings = warnings
 	analysis.Spans = ordered
+
 	return analysis
 }
+
+func mergedChildDuration(parent otlp.NormalizedSpan, children []otlp.NormalizedSpan) uint64 {
+	if len(children) == 0 || parent.EndTimeUnixNano <= parent.StartTimeUnixNano {
+		return 0
+	}
+	var ivs []interval
+	for _, c := range children {
+		s := c.StartTimeUnixNano
+		e := c.EndTimeUnixNano
+		if e <= s {
+			continue
+		}
+		if s < parent.StartTimeUnixNano {
+			s = parent.StartTimeUnixNano
+		}
+		if e > parent.EndTimeUnixNano {
+			e = parent.EndTimeUnixNano
+		}
+		if e > s {
+			ivs = append(ivs, interval{start: s, end: e})
+		}
+	}
+	if len(ivs) == 0 {
+		return 0
+	}
+	sort.Slice(ivs, func(i, j int) bool {
+		if ivs[i].start != ivs[j].start {
+			return ivs[i].start < ivs[j].start
+		}
+		return ivs[i].end < ivs[j].end
+	})
+	var total uint64
+	curStart, curEnd := ivs[0].start, ivs[0].end
+	for i := 1; i < len(ivs); i++ {
+		if ivs[i].start <= curEnd {
+			if ivs[i].end > curEnd {
+				curEnd = ivs[i].end
+			}
+		} else {
+			total += curEnd - curStart
+			curStart, curEnd = ivs[i].start, ivs[i].end
+		}
+	}
+	total += curEnd - curStart
+	return total
+}
+
