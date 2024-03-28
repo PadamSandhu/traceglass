@@ -125,7 +125,7 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 		}
 	}
 
-	criticalIDs := map[string]bool{}
+	criticalIDs := computeCriticalPath(roots, childrenMap)
 
 	ordered := make([]WaterfallSpan, 0, len(spans))
 	visited := make(map[string]bool, len(spans))
@@ -267,3 +267,63 @@ func mergedChildDuration(parent otlp.NormalizedSpan, children []otlp.NormalizedS
 	return total
 }
 
+func computeCriticalPath(roots []otlp.NormalizedSpan, childrenMap map[string][]otlp.NormalizedSpan) map[string]bool {
+	critical := make(map[string]bool)
+	if len(roots) == 0 {
+		return critical
+	}
+
+	targetRoot := roots[0]
+	for _, r := range roots[1:] {
+		if r.EndTimeUnixNano > targetRoot.EndTimeUnixNano {
+			targetRoot = r
+		}
+	}
+
+	var markWindow func(sp otlp.NormalizedSpan, winStart uint64, winEnd uint64)
+	markWindow = func(sp otlp.NormalizedSpan, winStart uint64, winEnd uint64) {
+		critical[sp.SpanID] = true
+		if winEnd <= winStart {
+			return
+		}
+		children := childrenMap[sp.SpanID]
+		if len(children) == 0 {
+			return
+		}
+
+		cursorEnd := winEnd
+		for cursorEnd > winStart {
+			bestIdx := -1
+			var bestEnd uint64
+			for idx, c := range children {
+				if c.EndTimeUnixNano <= winStart || c.StartTimeUnixNano >= cursorEnd {
+					continue
+				}
+				effectiveEnd := c.EndTimeUnixNano
+				if effectiveEnd > cursorEnd {
+					effectiveEnd = cursorEnd
+				}
+				if bestIdx == -1 || effectiveEnd > bestEnd || (effectiveEnd == bestEnd && c.DurationNs > children[bestIdx].DurationNs) {
+					bestIdx = idx
+					bestEnd = effectiveEnd
+				}
+			}
+			if bestIdx == -1 {
+				break
+			}
+			chosen := children[bestIdx]
+			subStart := chosen.StartTimeUnixNano
+			if subStart < winStart {
+				subStart = winStart
+			}
+			markWindow(chosen, subStart, bestEnd)
+			if subStart <= winStart {
+				break
+			}
+			cursorEnd = subStart
+		}
+	}
+
+	markWindow(targetRoot, targetRoot.StartTimeUnixNano, targetRoot.EndTimeUnixNano)
+	return critical
+}
