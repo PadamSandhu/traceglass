@@ -30,3 +30,60 @@ func TestNormalizeSQLAndFingerprints(t *testing.T) {
 
 }
 
+func TestDetectNPlusOneBurstsVsNormalQueries(t *testing.T) {
+	base := uint64(1704740000_000_000_000)
+	spans := []otlp.NormalizedSpan{
+		{
+			TraceID:           "t1",
+			SpanID:            "root",
+			ServiceName:       "checkout-api",
+			Name:              "POST /v1/orders",
+			Kind:              "SERVER",
+			StartTimeUnixNano: base,
+			EndTimeUnixNano:   base + 80_000_000,
+			DurationNs:        80_000_000,
+		},
+	}
+
+	for i := 0; i < 4; i++ {
+		st := base + uint64(5+i*6)*1_000_000
+		spans = append(spans, otlp.NormalizedSpan{
+			TraceID:           "t1",
+			SpanID:            fmt.Sprintf("db-%d", i),
+			ParentSpanID:      "root",
+			ServiceName:       "checkout-api",
+			Name:              "SELECT line_items",
+			Kind:              "CLIENT",
+			StartTimeUnixNano: st,
+			EndTimeUnixNano:   st + 4_000_000,
+			DurationNs:        4_000_000,
+			DBSystem:          "postgresql",
+			DBStatement:       fmt.Sprintf("SELECT * FROM line_items WHERE item_id = %d", 100+i),
+		})
+	}
+
+	spans = append(spans, otlp.NormalizedSpan{
+		TraceID:           "t1",
+		SpanID:            "db-other-1",
+		ParentSpanID:      "root",
+		ServiceName:       "checkout-api",
+		Name:              "SELECT orders",
+		Kind:              "CLIENT",
+		StartTimeUnixNano: base + 1_000_000,
+		EndTimeUnixNano:   base + 3_000_000,
+		DurationNs:        2_000_000,
+		DBStatement:       "SELECT * FROM orders WHERE id = 500",
+	})
+
+	warnings := DetectNPlusOne(spans, 3, DefaultNPlusOneMaxGapNs)
+	if len(warnings) != 1 {
+		t.Fatalf("expected 1 N+1 warning, got %d (%+v)", len(warnings), warnings)
+	}
+	if warnings[0].Count != 4 || warnings[0].ParentSpanID != "root" {
+		t.Fatalf("unexpected warning details: %+v", warnings[0])
+	}
+	if warnings[0].TotalDurationNs != 16_000_000 {
+		t.Fatalf("expected 16ms total db duration, got %d", warnings[0].TotalDurationNs)
+	}
+}
+
