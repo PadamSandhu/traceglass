@@ -87,3 +87,115 @@ func TestDetectNPlusOneBurstsVsNormalQueries(t *testing.T) {
 	}
 }
 
+func TestAnalyzeTraceWaterfallCriticalPathSkewAndOrphans(t *testing.T) {
+	base := uint64(1704740000_000_000_000)
+	spans := []otlp.NormalizedSpan{
+		{
+			TraceID:           "trace-1",
+			SpanID:            "root",
+			ServiceName:       "checkout-api",
+			Name:              "POST /v1/orders",
+			Kind:              "SERVER",
+			HTTPRoute:         "/v1/orders",
+			StartTimeUnixNano: base + 10_000_000,
+			EndTimeUnixNano:   base + 110_000_000,
+			DurationNs:        100_000_000,
+			StatusCode:        "OK",
+		},
+		{
+			TraceID:           "trace-1",
+			SpanID:            "auth",
+			ParentSpanID:      "root",
+			ServiceName:       "checkout-api",
+			Name:              "verify-session",
+			Kind:              "INTERNAL",
+			StartTimeUnixNano: base + 12_000_000,
+			EndTimeUnixNano:   base + 32_000_000,
+			DurationNs:        20_000_000,
+			StatusCode:        "OK",
+		},
+		{
+			TraceID:           "trace-1",
+			SpanID:            "fraud",
+			ParentSpanID:      "root",
+			ServiceName:       "fraud-scorer",
+			Name:              "score-risk",
+			Kind:              "CLIENT",
+			StartTimeUnixNano: base + 20_000_000,
+			EndTimeUnixNano:   base + 40_000_000,
+			DurationNs:        20_000_000,
+			StatusCode:        "OK",
+		},
+		{
+			TraceID:           "trace-1",
+			SpanID:            "inventory",
+			ParentSpanID:      "root",
+			ServiceName:       "inventory-svc",
+			Name:              "POST /v1/inventory/reserve",
+			Kind:              "SERVER",
+			HTTPRoute:         "/v1/inventory/reserve",
+			StartTimeUnixNano: base + 40_000_000,
+			EndTimeUnixNano:   base + 105_000_000,
+			DurationNs:        65_000_000,
+			StatusCode:        "ERROR",
+		},
+		{
+			TraceID:           "trace-1",
+			SpanID:            "skewed-child",
+			ParentSpanID:      "inventory",
+			ServiceName:       "inventory-svc",
+			Name:              "cache-lookup",
+			Kind:              "CLIENT",
+			StartTimeUnixNano: base + 35_000_000,
+			EndTimeUnixNano:   base + 50_000_000,
+			DurationNs:        15_000_000,
+			StatusCode:        "OK",
+		},
+		{
+			TraceID:           "trace-1",
+			SpanID:            "orphan-span",
+			ParentSpanID:      "missing-parent",
+			ServiceName:       "ledger-worker",
+			Name:              "publish-event",
+			Kind:              "PRODUCER",
+			StartTimeUnixNano: base + 90_000_000,
+			EndTimeUnixNano:   base + 98_000_000,
+			DurationNs:        8_000_000,
+			StatusCode:        "OK",
+		},
+	}
+
+	analysis := AnalyzeTrace("trace-1", spans, nil, 3)
+	if analysis.SpanCount != 6 {
+		t.Fatalf("expected 6 spans, got %d", analysis.SpanCount)
+	}
+	if !analysis.HasError || analysis.ErrorCount != 1 {
+		t.Fatalf("expected 1 error, got %d", analysis.ErrorCount)
+	}
+	if !analysis.HasClockSkew {
+		t.Fatal("expected clock skew detected")
+	}
+	if analysis.OrphanCount != 1 {
+		t.Fatalf("expected 1 orphan span, got %d", analysis.OrphanCount)
+	}
+
+	byID := make(map[string]WaterfallSpan)
+	for _, s := range analysis.Spans {
+		byID[s.SpanID] = s
+	}
+
+	// auth [12..32] + fraud [20..40] merge to [12..40] = 28ms, inventory [40..105] = 65ms -> childTime = 93ms, self = 7ms
+	if byID["root"].ChildTimeNs != 93_000_000 || byID["root"].SelfTimeNs != 7_000_000 {
+		t.Fatalf("unexpected root self/child split: child=%d self=%d", byID["root"].ChildTimeNs, byID["root"].SelfTimeNs)
+	}
+	if !byID["root"].IsCriticalPath || !byID["inventory"].IsCriticalPath {
+		t.Fatalf("expected root and inventory on critical path: root=%v inv=%v", byID["root"].IsCriticalPath, byID["inventory"].IsCriticalPath)
+	}
+	if !byID["skewed-child"].ClockSkewDetected || byID["skewed-child"].SkewOffsetNs != -5_000_000 {
+		t.Fatalf("expected skewed-child flagged with -5ms skew, got %+v", byID["skewed-child"])
+	}
+	if !byID["orphan-span"].IsOrphan {
+		t.Fatal("expected orphan-span flagged as orphan")
+	}
+}
+
