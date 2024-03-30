@@ -199,3 +199,41 @@ func TestAnalyzeTraceWaterfallCriticalPathSkewAndOrphans(t *testing.T) {
 	}
 }
 
+func TestComputeServiceStatsPercentiles(t *testing.T) {
+	base := uint64(1704740000_000_000_000)
+	durationsMs := []uint64{10, 20, 30, 40, 100}
+	var analyses []*TraceAnalysis
+	for i, d := range durationsMs {
+		sp := otlp.NormalizedSpan{
+			TraceID:           fmt.Sprintf("tr-%d", i),
+			SpanID:            fmt.Sprintf("sp-%d", i),
+			ServiceName:       "catalog-search",
+			Name:              "GET /v1/catalog/items",
+			Kind:              "SERVER",
+			HTTPRoute:         "/v1/catalog/items",
+			StartTimeUnixNano: base,
+			EndTimeUnixNano:   base + d*1_000_000,
+			DurationNs:        d * 1_000_000,
+			StatusCode:        "OK",
+		}
+		if i == 4 {
+			sp.StatusCode = "ERROR"
+		}
+		analyses = append(analyses, AnalyzeTrace(sp.TraceID, []otlp.NormalizedSpan{sp}, nil, 3))
+	}
+
+	stats := ComputeServiceStats(analyses)
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 service-route bucket, got %d", len(stats))
+	}
+	s := stats[0]
+	if s.RequestCount != 5 || s.ErrorCount != 1 || s.ErrorRate != 0.2 {
+		t.Fatalf("unexpected counts/errors: %+v", s)
+	}
+	if s.P50Ms != 30 || s.AvgMs != 40 || s.MaxMs != 100 {
+		t.Fatalf("unexpected percentiles: %+v", s)
+	}
+	if s.P95Ms <= 80 || s.P99Ms <= 95 {
+		t.Fatalf("expected high tail percentiles, got p95=%.2f p99=%.2f", s.P95Ms, s.P99Ms)
+	}
+}
