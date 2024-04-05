@@ -10,6 +10,33 @@ import (
 
 const DefaultRingCapacity = 500
 
+type TraceFilter struct {
+	Service        string
+	MinDurationMs  float64
+	HasError       *bool
+	HasNPlusOne    *bool
+	SQLFingerprint string
+	Limit          int
+}
+
+type TraceSummary struct {
+	TraceID           string   `json:"traceId"`
+	RootService       string   `json:"rootService"`
+	RootSpanName      string   `json:"rootSpanName"`
+	Services          []string `json:"services"`
+	StartTimeUnixNano uint64   `json:"startTimeUnixNano"`
+	DurationNs        uint64   `json:"durationNs"`
+	DurationMs        float64  `json:"durationMs"`
+	SpanCount         int      `json:"spanCount"`
+	LogCount          int      `json:"logCount"`
+	ErrorCount        int      `json:"errorCount"`
+	HasError          bool     `json:"hasError"`
+	HasNPlusOne       bool     `json:"hasNPlusOne"`
+	NPlusOneCount     int      `json:"nPlusOneCount"`
+	HasClockSkew      bool     `json:"hasClockSkew"`
+	OrphanCount       int      `json:"orphanCount"`
+}
+
 type StoreInfo struct {
 	TraceCount int `json:"traceCount"`
 	SpanCount  int `json:"spanCount"`
@@ -47,6 +74,21 @@ func NewRingStore(capacity int, nplus1Threshold int, wal *WAL) *RingStore {
 	}
 }
 
+func (s *RingStore) ReplayWAL() error {
+	if s.wal == nil {
+		return nil
+	}
+	spans, logs, err := s.wal.Replay()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.applySpansLocked(spans)
+	s.applyLogsLocked(logs)
+	return nil
+}
+
 func (s *RingStore) IngestSpans(spans []otlp.NormalizedSpan) error {
 	if len(spans) == 0 {
 		return nil
@@ -60,6 +102,19 @@ func (s *RingStore) IngestSpans(spans []otlp.NormalizedSpan) error {
 	return nil
 }
 
+func (s *RingStore) IngestLogs(logs []otlp.NormalizedLog) error {
+	if len(logs) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	s.applyLogsLocked(logs)
+	s.mu.Unlock()
+	if s.wal != nil {
+		return s.wal.Append(nil, logs)
+	}
+	return nil
+}
+
 func (s *RingStore) applySpansLocked(spans []otlp.NormalizedSpan) {
 	for _, sp := range spans {
 		if sp.TraceID == "" || sp.SpanID == "" {
@@ -68,6 +123,16 @@ func (s *RingStore) applySpansLocked(spans []otlp.NormalizedSpan) {
 		b := s.ensureBucketLocked(sp.TraceID)
 		b.spansByID[sp.SpanID] = sp
 		b.cached = nil
+	}
+}
+
+func (s *RingStore) applyLogsLocked(logs []otlp.NormalizedLog) {
+	for _, lg := range logs {
+		if lg.TraceID == "" {
+			continue
+		}
+		b := s.ensureBucketLocked(lg.TraceID)
+		b.logs = append(b.logs, lg)
 	}
 }
 
@@ -88,6 +153,18 @@ func (s *RingStore) ensureBucketLocked(traceID string) *traceBucket {
 	return b
 }
 
+func (s *RingStore) analyzeBucketLocked(traceID string, b *traceBucket) *analyzer.TraceAnalysis {
+	if b.cached != nil {
+		return b.cached
+	}
+	spans := make([]otlp.NormalizedSpan, 0, len(b.spansByID))
+	for _, sp := range b.spansByID {
+		spans = append(spans, sp)
+	}
+	b.cached = analyzer.AnalyzeTrace(traceID, spans, b.logs, s.nplus1Threshold)
+	return b.cached
+}
+
 func (s *RingStore) GetTrace(traceID string) (*analyzer.TraceAnalysis, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,13 +172,35 @@ func (s *RingStore) GetTrace(traceID string) (*analyzer.TraceAnalysis, bool) {
 	if !ok {
 		return nil, false
 	}
-	if b.cached != nil {
-		return b.cached, true
-	}
-	spans := make([]otlp.NormalizedSpan, 0, len(b.spansByID))
-	for _, sp := range b.spansByID {
-		spans = append(spans, sp)
-	}
-	b.cached = analyzer.AnalyzeTrace(traceID, spans, b.logs, s.nplus1Threshold)
-	return b.cached, true
+	return s.analyzeBucketLocked(strings.ToLower(strings.TrimSpace(traceID)), b), true
 }
+
+
+func (s *RingStore) Clear() error {
+	s.mu.Lock()
+	s.order = nil
+	s.buckets = make(map[string]*traceBucket)
+	s.mu.Unlock()
+	if s.wal != nil {
+		return s.wal.Reset()
+	}
+	return nil
+}
+
+func (s *RingStore) Info() StoreInfo {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	spanCount := 0
+	logCount := 0
+	for _, b := range s.buckets {
+		spanCount += len(b.spansByID)
+		logCount += len(b.logs)
+	}
+	return StoreInfo{
+		TraceCount: len(s.buckets),
+		SpanCount:  spanCount,
+		LogCount:   logCount,
+		Capacity:   s.capacity,
+	}
+}
+
