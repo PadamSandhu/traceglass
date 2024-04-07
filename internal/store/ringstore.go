@@ -1,6 +1,7 @@
 package store
 
 import (
+	"sort"
 	"strings"
 	"sync"
 
@@ -175,6 +176,84 @@ func (s *RingStore) GetTrace(traceID string) (*analyzer.TraceAnalysis, bool) {
 	return s.analyzeBucketLocked(strings.ToLower(strings.TrimSpace(traceID)), b), true
 }
 
+func (s *RingStore) ListTraces(filter TraceFilter) []TraceSummary {
+	s.mu.Lock()
+	analyses := make([]*analyzer.TraceAnalysis, 0, len(s.buckets))
+	for _, id := range s.order {
+		if b, ok := s.buckets[id]; ok {
+			analyses = append(analyses, s.analyzeBucketLocked(id, b))
+		}
+	}
+	s.mu.Unlock()
+
+	sort.Slice(analyses, func(i, j int) bool {
+		return analyses[i].StartTimeUnixNano > analyses[j].StartTimeUnixNano
+	})
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+
+	svcFilter := strings.ToLower(strings.TrimSpace(filter.Service))
+	sqlFilter := strings.ToLower(strings.TrimSpace(filter.SQLFingerprint))
+
+	out := make([]TraceSummary, 0, len(analyses))
+	for _, tr := range analyses {
+		durMs := float64(tr.DurationNs) / 1e6
+		if filter.MinDurationMs > 0 && durMs < filter.MinDurationMs {
+			continue
+		}
+		if filter.HasError != nil && tr.HasError != *filter.HasError {
+			continue
+		}
+		if filter.HasNPlusOne != nil && tr.HasNPlusOne != *filter.HasNPlusOne {
+			continue
+		}
+
+		services := collectServices(tr)
+		if svcFilter != "" && !containsService(services, svcFilter) {
+			continue
+		}
+		if sqlFilter != "" && !matchesSQLFingerprint(tr, sqlFilter) {
+			continue
+		}
+
+		out = append(out, TraceSummary{
+			TraceID:           tr.TraceID,
+			RootService:       tr.RootService,
+			RootSpanName:      tr.RootSpanName,
+			Services:          services,
+			StartTimeUnixNano: tr.StartTimeUnixNano,
+			DurationNs:        tr.DurationNs,
+			DurationMs:        float64(int(durMs*100+0.5)) / 100,
+			SpanCount:         tr.SpanCount,
+			LogCount:          len(tr.Logs),
+			ErrorCount:        tr.ErrorCount,
+			HasError:          tr.HasError,
+			HasNPlusOne:       tr.HasNPlusOne,
+			NPlusOneCount:     len(tr.NPlusOneWarnings),
+			HasClockSkew:      tr.HasClockSkew,
+			OrphanCount:       tr.OrphanCount,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func (s *RingStore) ServiceStats() []analyzer.ServiceRouteStats {
+	s.mu.Lock()
+	analyses := make([]*analyzer.TraceAnalysis, 0, len(s.buckets))
+	for _, id := range s.order {
+		if b, ok := s.buckets[id]; ok {
+			analyses = append(analyses, s.analyzeBucketLocked(id, b))
+		}
+	}
+	s.mu.Unlock()
+	return analyzer.ComputeServiceStats(analyses)
+}
 
 func (s *RingStore) Clear() error {
 	s.mu.Lock()
@@ -204,3 +283,36 @@ func (s *RingStore) Info() StoreInfo {
 	}
 }
 
+func collectServices(tr *analyzer.TraceAnalysis) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, sp := range tr.Spans {
+		if sp.ServiceName != "" && !seen[sp.ServiceName] {
+			seen[sp.ServiceName] = true
+			out = append(out, sp.ServiceName)
+		}
+	}
+	if len(out) == 0 && tr.RootService != "" {
+		out = append(out, tr.RootService)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func containsService(services []string, target string) bool {
+	for _, svc := range services {
+		if strings.ToLower(svc) == target {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesSQLFingerprint(tr *analyzer.TraceAnalysis, target string) bool {
+	for _, sp := range tr.Spans {
+		if strings.ToLower(sp.SQLFingerprint) == target {
+			return true
+		}
+	}
+	return false
+}
