@@ -2,6 +2,8 @@ package store
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/padamsandhu/traceglass/internal/otlp"
@@ -74,6 +76,76 @@ func TestRingStoreEvictionAndFilters(t *testing.T) {
 	slowMatched := st.ListTraces(TraceFilter{MinDurationMs: 65})
 	if len(slowMatched) != 1 || slowMatched[0].TraceID != "trace-3" {
 		t.Fatalf("expected minDurationMs=65 match for trace-3, got %+v", slowMatched)
+	}
+}
+
+func TestWALAppendReplayAndCorruptTail(t *testing.T) {
+	dir := t.TempDir()
+	walPath := filepath.Join(dir, "traceglass.wal")
+
+	wal, err := OpenWAL(walPath)
+	if err != nil {
+		t.Fatalf("open wal: %v", err)
+	}
+
+	st := NewRingStore(50, 3, wal)
+	base := uint64(1704740000_000_000_000)
+	if err := st.IngestSpans([]otlp.NormalizedSpan{{
+		TraceID:           "wal-trace-1",
+		SpanID:            "sp-1",
+		ServiceName:       "ledger-worker",
+		Name:              "settle-batch",
+		Kind:              "CONSUMER",
+		StartTimeUnixNano: base,
+		EndTimeUnixNano:   base + 15_000_000,
+		DurationNs:        15_000_000,
+		StatusCode:        "OK",
+	}}); err != nil {
+		t.Fatalf("ingest spans: %v", err)
+	}
+	if err := st.IngestLogs([]otlp.NormalizedLog{{
+		TraceID:      "wal-trace-1",
+		SpanID:       "sp-1",
+		ServiceName:  "ledger-worker",
+		TimeUnixNano: base + 5_000_000,
+		Severity:     "INFO",
+		Body:         "settled 14 postings",
+	}}); err != nil {
+		t.Fatalf("ingest logs: %v", err)
+	}
+	_ = wal.Close()
+
+	f, err := os.OpenFile(walPath, os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatalf("open wal for append: %v", err)
+	}
+	_, _ = f.WriteString("{\"spans\":[{\"traceId\":\"truncated")
+	_ = f.Close()
+
+	wal2, err := OpenWAL(walPath)
+	if err != nil {
+		t.Fatalf("reopen wal: %v", err)
+	}
+	defer wal2.Close()
+
+	st2 := NewRingStore(50, 3, wal2)
+	if err := st2.ReplayWAL(); err != nil {
+		t.Fatalf("replay wal: %v", err)
+	}
+
+	tr, ok := st2.GetTrace("wal-trace-1")
+	if !ok {
+		t.Fatal("expected wal-trace-1 recovered after replay")
+	}
+	if len(tr.Spans) != 1 || len(tr.Logs) != 1 {
+		t.Fatalf("expected 1 span and 1 log replayed, got %d spans, %d logs", len(tr.Spans), len(tr.Logs))
+	}
+
+	if err := st2.Clear(); err != nil {
+		t.Fatalf("clear store: %v", err)
+	}
+	if st2.Info().TraceCount != 0 {
+		t.Fatal("expected 0 traces after clear")
 	}
 }
 
