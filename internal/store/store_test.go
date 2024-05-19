@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/padamsandhu/traceglass/internal/otlp"
@@ -149,3 +150,35 @@ func TestWALAppendReplayAndCorruptTail(t *testing.T) {
 	}
 }
 
+func TestRingStoreConcurrentAccess(t *testing.T) {
+	st := NewRingStore(20, 3, nil)
+	base := uint64(1704740000_000_000_000)
+
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				tid := fmt.Sprintf("concurrent-%d-%d", worker, i)
+				_ = st.IngestSpans([]otlp.NormalizedSpan{{
+					TraceID:           tid,
+					SpanID:            "sp-" + tid,
+					ServiceName:       "shipping-quoter",
+					Name:              "quote-rate",
+					Kind:              "SERVER",
+					StartTimeUnixNano: base,
+					EndTimeUnixNano:   base + 5_000_000,
+					DurationNs:        5_000_000,
+				}})
+				_ = st.ListTraces(TraceFilter{Limit: 10})
+				_ = st.ServiceStats()
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	if info := st.Info(); info.TraceCount != 20 {
+		t.Fatalf("expected ring capped at 20, got %d", info.TraceCount)
+	}
+}
