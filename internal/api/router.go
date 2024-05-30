@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -58,6 +60,68 @@ func NewRouter(st *store.RingStore, staticDir string) http.Handler {
 		})
 	})
 
+	r.Get("/api/traces", func(w http.ResponseWriter, req *http.Request) {
+		q := req.URL.Query()
+		filter := store.TraceFilter{
+			Service:        q.Get("service"),
+			SQLFingerprint: q.Get("sqlFingerprint"),
+		}
+		if minRaw := strings.TrimSpace(q.Get("minDurationMs")); minRaw != "" {
+			if parsed, err := strconv.ParseFloat(minRaw, 64); err == nil && parsed >= 0 {
+				filter.MinDurationMs = parsed
+			}
+		}
+		if errRaw := strings.TrimSpace(q.Get("hasError")); errRaw != "" {
+			if parsed, err := strconv.ParseBool(errRaw); err == nil {
+				filter.HasError = &parsed
+			}
+		}
+		if nplusRaw := strings.TrimSpace(q.Get("hasNPlusOne")); nplusRaw != "" {
+			if parsed, err := strconv.ParseBool(nplusRaw); err == nil {
+				filter.HasNPlusOne = &parsed
+			}
+		}
+		if limitRaw := strings.TrimSpace(q.Get("limit")); limitRaw != "" {
+			if parsed, err := strconv.Atoi(limitRaw); err == nil && parsed > 0 {
+				filter.Limit = parsed
+			}
+		}
+
+		traces := st.ListTraces(filter)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"traces": traces,
+			"total":  len(traces),
+		})
+	})
+
+	r.Get("/api/traces/{traceId}", func(w http.ResponseWriter, req *http.Request) {
+		traceID := chi.URLParam(req, "traceId")
+		tr, ok := st.GetTrace(traceID)
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, "trace not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, tr)
+	})
+
+	r.Get("/api/services/stats", func(w http.ResponseWriter, req *http.Request) {
+		stats := st.ServiceStats()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"services": stats,
+		})
+	})
+
+	r.Delete("/api/traces", func(w http.ResponseWriter, req *http.Request) {
+		if err := st.Clear(); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cleared": true,
+		})
+	})
+
+
 	return r
 }
 
@@ -67,8 +131,3 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func writeJSONError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{
-		"error": message,
-	})
-}
