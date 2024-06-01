@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -16,6 +18,7 @@ import (
 func NewRouter(st *store.RingStore, staticDir string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+	r.Use(corsMiddleware)
 
 	r.Post("/v1/traces", func(w http.ResponseWriter, req *http.Request) {
 		spans, err := otlp.DecodeTraceRequest(req.Body)
@@ -121,8 +124,35 @@ func NewRouter(st *store.RingStore, staticDir string) http.Handler {
 		})
 	})
 
+	if staticDir != "" {
+		if info, err := os.Stat(staticDir); err == nil && info.IsDir() {
+			fileServer := http.FileServer(http.Dir(staticDir))
+			r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+				cleaned := filepath.Clean(req.URL.Path)
+				target := filepath.Join(staticDir, cleaned)
+				if st, err := os.Stat(target); err == nil && !st.IsDir() {
+					fileServer.ServeHTTP(w, req)
+					return
+				}
+				http.ServeFile(w, req, filepath.Join(staticDir, "index.html"))
+			})
+		}
+	}
 
 	return r
+}
+
+func corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -131,3 +161,8 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{
+		"error": message,
+	})
+}
