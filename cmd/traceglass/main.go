@@ -22,6 +22,7 @@ func main() {
 	walPath := flag.String("wal", envOrDefault("TRACEGLASS_WAL", "traceglass.wal"), "JSONL WAL file path")
 	capacity := flag.Int("capacity", envIntOrDefault("TRACEGLASS_CAPACITY", store.DefaultRingCapacity), "Max traces kept in ring store")
 	nplusThreshold := flag.Int("nplus1-threshold", envIntOrDefault("TRACEGLASS_NPLUS1_THRESHOLD", analyzer.DefaultNPlusOneThreshold), "Minimum repeated SQL statements for N+1 detection")
+	staticDir := flag.String("static-dir", envOrDefault("TRACEGLASS_STATIC_DIR", "web/dist"), "Directory of built frontend assets")
 	flag.Parse()
 
 	wal, err := store.OpenWAL(*walPath)
@@ -40,8 +41,8 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.NewRouter(st, ""),
-			}
+		Handler:           api.NewRouter(st, *staticDir),
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
