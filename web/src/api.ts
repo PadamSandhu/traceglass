@@ -68,3 +68,63 @@ export function computeLogOffsetPct(
   return Math.min(100, ((logTimeNs - traceStartNs) / traceDurationNs) * 100);
 }
 
+export function buildTraceQuery(filters: TraceFilterState): string {
+  const params = new URLSearchParams();
+  if (filters.service.trim()) {
+    params.set("service", filters.service.trim());
+  }
+  const minMs = Number(filters.minDurationMs);
+  if (filters.minDurationMs.trim() !== "" && Number.isFinite(minMs) && minMs > 0) {
+    params.set("minDurationMs", String(minMs));
+  }
+  if (filters.hasError) {
+    params.set("hasError", "true");
+  }
+  if (filters.hasNPlusOne) {
+    params.set("hasNPlusOne", "true");
+  }
+  if (filters.sqlFingerprint.trim()) {
+    params.set("sqlFingerprint", filters.sqlFingerprint.trim());
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) msg = body.error;
+    } catch {
+      msg = `HTTP ${res.status}`;
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchHealth(): Promise<HealthInfo> {
+  return fetchJSON<HealthInfo>("/api/health");
+}
+
+export async function fetchTraces(filters: TraceFilterState): Promise<TraceSummary[]> {
+  const data = await fetchJSON<{ traces: TraceSummary[] }>(
+    `/api/traces${buildTraceQuery(filters)}`
+  );
+  return data.traces ?? [];
+}
+
+export function fetchTraceDetail(traceId: string): Promise<TraceAnalysis> {
+  return fetchJSON<TraceAnalysis>(`/api/traces/${encodeURIComponent(traceId)}`);
+}
+
+export async function fetchServiceStats(): Promise<ServiceRouteStats[]> {
+  const data = await fetchJSON<{ services: ServiceRouteStats[] }>("/api/services/stats");
+  return data.services ?? [];
+}
+
+export async function clearAllTraces(): Promise<void> {
+  await fetchJSON<{ cleared: boolean }>("/api/traces", { method: "DELETE" });
+}
