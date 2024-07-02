@@ -55,6 +55,20 @@ export function TraceFilterBar({
         />
       </div>
 
+      <div className="filter-group filter-group-wide">
+        <label htmlFor="sql-fingerprint-input" className="filter-label">
+          SQL fingerprint
+        </label>
+        <input
+          id="sql-fingerprint-input"
+          type="text"
+          placeholder="e.g. SELECT * FROM line_items or hash"
+          className="filter-input"
+          value={filters.sqlFingerprint}
+          onChange={(e) => onChange({ ...filters, sqlFingerprint: e.target.value })}
+        />
+      </div>
+
       <button
         type="button"
         className={clsx("toggle-pill", filters.hasError && "toggle-pill-error")}
