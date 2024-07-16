@@ -1,10 +1,11 @@
 import clsx from "clsx";
 import {
   computeBarGeometry,
+  computeLogOffsetPct,
   formatDurationMs,
   serviceColor,
 } from "../api";
-import { TraceAnalysis, WaterfallSpan } from "../types";
+import { CorrelatedLog, TraceAnalysis, WaterfallSpan } from "../types";
 
 export interface WaterfallViewProps {
   trace: TraceAnalysis;
@@ -108,8 +109,63 @@ export function WaterfallView({
         })}
       </div>
 
-
+      <CorrelatedLogTimeline
+        logs={trace.logs}
+        traceStartNs={trace.startTimeUnixNano}
+        traceDurationNs={trace.durationNs}
+      />
     </div>
   );
 }
 
+interface CorrelatedLogTimelineProps {
+  logs: CorrelatedLog[];
+  traceStartNs: number;
+  traceDurationNs: number;
+}
+
+function CorrelatedLogTimeline({
+  logs,
+  traceStartNs,
+  traceDurationNs,
+}: CorrelatedLogTimelineProps) {
+  return (
+    <section className="logs-panel" aria-label="Correlated trace logs">
+      <div className="logs-header">
+        <h3>Correlated Logs ({logs.length})</h3>
+
+      </div>
+
+      {logs.length === 0 ? (
+        <p className="muted-empty">No trace-correlated logs recorded for this trace.</p>
+      ) : (
+        <div className="logs-list">
+          {logs.map((lg, idx) => {
+            const offsetNs =
+              lg.timeUnixNano >= traceStartNs ? lg.timeUnixNano - traceStartNs : 0;
+            return (
+              <div key={`${lg.timeUnixNano}-${idx}`} className="log-row">
+                <span className="log-offset">+{formatDurationMs(offsetNs)}</span>
+                <span
+                  className={clsx(
+                    "badge",
+                    lg.severity === "ERROR" || lg.severity === "FATAL"
+                      ? "badge-err"
+                      : lg.severity === "WARN"
+                      ? "badge-warn"
+                      : "badge-info"
+                  )}
+                >
+                  {lg.severity}
+                </span>
+                <span className="log-svc">{lg.serviceName}</span>
+                {lg.spanId ? <span className="mono-hash">{lg.spanId.slice(0, 8)}</span> : null}
+                <span className="log-body">{lg.body}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
