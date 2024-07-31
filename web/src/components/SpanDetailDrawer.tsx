@@ -108,6 +108,34 @@ export function SpanDetailDrawer({ span, logs, onClose }: SpanDetailDrawerProps)
         )}
       </div>
 
-          </aside>
+      {span.events && span.events.length > 0 ? (
+        <div className="drawer-section">
+          <h4>Events ({span.events.length})</h4>
+          <ul className="event-list">
+            {span.events.map((ev, idx) => (
+              <li key={`${ev.name}-${idx}`}>
+                <span className="mono-hash">
+                  +{formatDurationMs(Math.max(0, ev.timeUnixNano - span.startTimeUnixNano))}
+                </span>{" "}
+                {ev.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {matchingLogs.length > 0 ? (
+        <div className="drawer-section">
+          <h4>Span Logs ({matchingLogs.length})</h4>
+          <ul className="event-list">
+            {matchingLogs.map((lg, idx) => (
+              <li key={`${lg.timeUnixNano}-${idx}`}>
+                <span className="badge badge-info">{lg.severity}</span> {lg.body}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </aside>
   );
 }
