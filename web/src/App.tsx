@@ -9,6 +9,7 @@ import {
   formatDurationMs,
 } from "./api";
 import { NPlusOneBanner } from "./components/NPlusOneBanner";
+import { ServiceStatsTable } from "./components/ServiceStatsTable";
 import { SpanDetailDrawer } from "./components/SpanDetailDrawer";
 import { TraceFilterBar } from "./components/TraceFilterBar";
 import { WaterfallView } from "./components/WaterfallView";
@@ -209,7 +210,7 @@ export function App({
               Refresh
             </button>
           </div>
-          <div className="empty-state"><p>Loading stats...</p></div>
+          <ServiceStatsTable stats={stats} />
         </main>
       ) : (
         <main className="traces-main">
