@@ -185,4 +185,62 @@ export class TraceClient {
     });
   }
 
+  async flush(): Promise<void> {
+    const resource = {
+      attributes: toOtlpAttributes({
+        "service.name": this.serviceName,
+        ...this.resourceAttrs,
+      }),
+    };
+
+    if (this.pendingSpans.length > 0) {
+      const spans = this.pendingSpans;
+      this.pendingSpans = [];
+      const res = await fetch(`${this.endpoint}/v1/traces`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resourceSpans: [
+            {
+              resource,
+              scopeSpans: [
+                {
+                  scope: { name: "traceglass-node-sdk", version: "0.1.0" },
+                  spans,
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`traceglass /v1/traces returned ${res.status}`);
+      }
+    }
+
+    if (this.pendingLogs.length > 0) {
+      const logRecords = this.pendingLogs;
+      this.pendingLogs = [];
+      const res = await fetch(`${this.endpoint}/v1/logs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resourceLogs: [
+            {
+              resource,
+              scopeLogs: [
+                {
+                  scope: { name: "traceglass-node-sdk", version: "0.1.0" },
+                  logRecords,
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`traceglass /v1/logs returned ${res.status}`);
+      }
+    }
+  }
 }
