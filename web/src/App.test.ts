@@ -187,3 +187,55 @@ describe("waterfall geometry and query serialization", () => {
   });
 });
 
+describe("React SSR rendering of TraceGlass components", () => {
+  it("renders TraceFilterBar, NPlusOneBanner, WaterfallView, and SpanDetailDrawer", () => {
+    const filterHtml = renderToString(
+      createElement(TraceFilterBar, {
+        filters: {
+          service: "checkout-api",
+          minDurationMs: "10",
+          hasError: true,
+          hasNPlusOne: false,
+          sqlFingerprint: "",
+        },
+        services: ["checkout-api", "inventory-svc"],
+        onChange: () => {},
+        onRefresh: () => {},
+        onClear: () => {},
+        loading: false,
+      })
+    );
+    expect(filterHtml).toContain("checkout-api");
+    expect(filterHtml).toContain("Errors only");
+
+    const bannerHtml = renderToString(
+      createElement(NPlusOneBanner, {
+        warnings: sampleAnalysis.nPlusOneWarnings,
+        onInspectSpan: () => {},
+      })
+    );
+    expect(bannerHtml).toContain("N+1 SQL DETECTED");
+    expect(bannerHtml).toContain("SELECT * FROM line_items WHERE order_id = ?");
+
+    const waterfallHtml = renderToString(
+      createElement(WaterfallView, {
+        trace: sampleAnalysis,
+        selectedSpanId: sampleSpanSQL.spanId,
+        onSelectSpan: () => {},
+      })
+    );
+    expect(waterfallHtml).toContain("CRIT");
+    expect(waterfallHtml).toContain("inventory reservation failed on warehouse west-2");
+
+    const drawerHtml = renderToString(
+      createElement(SpanDetailDrawer, {
+        span: sampleSpanSQL,
+        logs: sampleAnalysis.logs,
+        onClose: () => {},
+      })
+    );
+    expect(drawerHtml).toContain("Fingerprint #9a7f12bc01de");
+    expect(drawerHtml).toContain("SELECT * FROM line_items WHERE order_id = 4812");
+  });
+
+});
