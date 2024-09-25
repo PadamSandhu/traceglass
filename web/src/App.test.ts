@@ -238,4 +238,40 @@ describe("React SSR rendering of TraceGlass components", () => {
     expect(drawerHtml).toContain("SELECT * FROM line_items WHERE order_id = 4812");
   });
 
+  it("renders ServiceStatsTable and full App workbench views", () => {
+    const statsHtml = renderToString(
+      createElement(ServiceStatsTable, { stats: sampleStats })
+    );
+    expect(statsHtml).toContain("/v1/orders");
+    expect(statsHtml).toContain("78.20");
+
+    const appTracesHtml = renderToString(
+      createElement(App, {
+        initialTraces: sampleSummaries,
+        initialActiveTrace: sampleAnalysis,
+        initialStats: sampleStats,
+        initialHealth: {
+          status: "ok",
+          traceCount: 1,
+          spanCount: 2,
+          logCount: 1,
+          capacity: 500,
+        },
+        initialView: "traces",
+      })
+    );
+    expect(appTracesHtml).toContain("TraceGlass");
+    expect(appTracesHtml).toContain("POST /v1/orders");
+
+    const appServicesHtml = renderToString(
+      createElement(App, {
+        initialTraces: sampleSummaries,
+        initialActiveTrace: sampleAnalysis,
+        initialStats: sampleStats,
+        initialView: "services",
+      })
+    );
+    expect(appServicesHtml).toContain("Per-Service &amp; Route Latency");
+  });
+
 });
