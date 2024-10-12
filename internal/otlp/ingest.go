@@ -30,7 +30,7 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 		return nil, ErrInvalidPayload
 	}
 
-	var out []NormalizedSpan
+	out := make([]NormalizedSpan, 0)
 	for _, rs := range req.ResourceSpans {
 		resAttrs := flattenAttributes(rs.Resource.Attributes)
 		svcName := resAttrs["service.name"]
