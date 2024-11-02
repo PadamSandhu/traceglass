@@ -77,6 +77,9 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 		if spans[i].StartTimeUnixNano != spans[j].StartTimeUnixNano {
 			return spans[i].StartTimeUnixNano < spans[j].StartTimeUnixNano
 		}
+		if spans[i].EndTimeUnixNano != spans[j].EndTimeUnixNano {
+			return spans[i].EndTimeUnixNano > spans[j].EndTimeUnixNano
+		}
 		return spans[i].SpanID < spans[j].SpanID
 	})
 
