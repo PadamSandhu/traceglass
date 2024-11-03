@@ -173,7 +173,8 @@ func (s *RingStore) GetTrace(traceID string) (*analyzer.TraceAnalysis, bool) {
 	if !ok {
 		return nil, false
 	}
-	return s.analyzeBucketLocked(strings.ToLower(strings.TrimSpace(traceID)), b), true
+	cleanID := strings.ToLower(strings.TrimSpace(traceID))
+	return s.analyzeBucketLocked(cleanID, b), true
 }
 
 func (s *RingStore) ListTraces(filter TraceFilter) []TraceSummary {
