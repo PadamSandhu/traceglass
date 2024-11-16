@@ -121,4 +121,44 @@ curl -sS -X POST "${ENDPOINT}/v1/traces" \
     ]
   }" >/dev/null
 
-echo "Seeded sample OTLP trace to ${ENDPOINT}"
+curl -sS -X POST "${ENDPOINT}/v1/logs" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"resourceLogs\": [{
+      \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"checkout-api\"}}]},
+      \"scopeLogs\": [{
+        \"logRecords\": [{
+          \"timeUnixNano\": \"$((NOW_NS + 35000000))\",
+          \"severityText\": \"WARN\",
+          \"body\": {\"stringValue\": \"loaded 4 line items sequentially before inventory reserve\"},
+          \"traceId\": \"4bf92f3577b34da6a3ce929d0e0e4736\",
+          \"spanId\": \"1000000000000002\"
+        }]
+      }]
+    }]
+  }" >/dev/null
+
+curl -sS -X POST "${ENDPOINT}/v1/traces" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"resourceSpans\": [{
+      \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"ledger-worker\"}}]},
+      \"scopeSpans\": [{
+        \"spans\": [{
+          \"traceId\": \"9c2a1b4488e01234567890abcdef1122\",
+          \"spanId\": \"3000000000000001\",
+          \"name\": \"settle-batch\",
+          \"kind\": 5,
+          \"startTimeUnixNano\": \"$((NOW_NS + 100000000))\",
+          \"endTimeUnixNano\": \"$((NOW_NS + 245000000))\",
+          \"attributes\": [
+            {\"key\": \"db.system\", \"value\": {\"stringValue\": \"postgresql\"}},
+            {\"key\": \"db.statement\", \"value\": {\"stringValue\": \"INSERT INTO ledger_entries (account_id, amount_cents) VALUES (912, 4200)\"}}
+          ],
+          \"status\": {\"code\": 2, \"message\": \"deadlock detected on ledger_entries\"}
+        }]
+      }]
+    }]
+  }" >/dev/null
+
+echo "Seeded sample OTLP traces and logs to ${ENDPOINT}"
