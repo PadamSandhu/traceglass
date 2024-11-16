@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { TraceClient } from "../../sdk/node-tracer";
 import { App } from "./App";
 import {
   buildTraceQuery,
@@ -274,4 +275,46 @@ describe("React SSR rendering of TraceGlass components", () => {
     expect(appServicesHtml).toContain("Per-Service &amp; Route Latency");
   });
 
+  it("emits OTLP trace and log payloads from TraceClient", async () => {
+    const requests: Array<{ url: string; body: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        body: String(init?.body ?? ""),
+      });
+      return new Response(JSON.stringify({ partialSuccess: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const client = new TraceClient("checkout-api", "http://127.0.0.1:4318");
+      await client.withSpan(
+        "POST /v1/orders",
+        { kind: 2, attributes: { "http.route": "/v1/orders" } },
+        async (root) => {
+          const child = client.startSpan("SELECT line_items", {
+            traceId: root.traceId,
+            parentSpanId: root.spanId,
+            kind: 3,
+            attributes: { "db.statement": "SELECT * FROM line_items WHERE order_id = 12" },
+          });
+          child.end();
+          client.log(root.traceId, "INFO", "reserved order items", root.spanId);
+        }
+      );
+      await client.flush();
+
+      expect(requests).toHaveLength(2);
+      expect(requests[0].url).toBe("http://127.0.0.1:4318/v1/traces");
+      expect(requests[0].body).toContain("checkout-api");
+      expect(requests[0].body).toContain("SELECT * FROM line_items WHERE order_id = 12");
+      expect(requests[1].url).toBe("http://127.0.0.1:4318/v1/logs");
+      expect(requests[1].body).toContain("reserved order items");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
