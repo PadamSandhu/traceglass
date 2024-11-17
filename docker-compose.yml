@@ -1,0 +1,15 @@
+services:
+  traceglass:
+    build: .
+    ports:
+      - "4318:4318"
+    environment:
+      TRACEGLASS_ADDR: ":4318"
+      TRACEGLASS_WAL: "/data/traceglass.wal"
+      TRACEGLASS_CAPACITY: "500"
+      TRACEGLASS_NPLUS1_THRESHOLD: "3"
+    volumes:
+      - traceglass-data:/data
+
+volumes:
+  traceglass-data:
