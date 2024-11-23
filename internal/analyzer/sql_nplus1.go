@@ -104,9 +104,24 @@ func NormalizeSQL(raw string) string {
 			tokens = append(tokens, "?")
 			continue
 		}
-		if isDigit(ch) {
-			for i < n && (isDigit(raw[i]) || raw[i] == '.') {
+		if (ch == ':' || ch == '@') && i+1 < n && (isIdentStart(raw[i+1]) || isDigit(raw[i+1])) {
+			i++
+			for i < n && isIdentPart(raw[i]) {
 				i++
+			}
+			tokens = append(tokens, "?")
+			continue
+		}
+		if isDigit(ch) {
+			if ch == '0' && i+1 < n && (raw[i+1] == 'x' || raw[i+1] == 'X') {
+				i += 2
+				for i < n && isHexDigit(raw[i]) {
+					i++
+				}
+			} else {
+				for i < n && (isDigit(raw[i]) || raw[i] == '.') {
+					i++
+				}
 			}
 			tokens = append(tokens, "?")
 			continue
@@ -307,6 +322,9 @@ func isDigit(b byte) bool {
 	return b >= '0' && b <= '9'
 }
 
+func isHexDigit(b byte) bool {
+	return isDigit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
 
 func isIdentStart(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
