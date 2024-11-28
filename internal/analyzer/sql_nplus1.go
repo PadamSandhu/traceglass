@@ -74,10 +74,19 @@ func NormalizeSQL(raw string) string {
 		}
 		if ch == '\'' {
 			i++
-			for i < n && raw[i] != '\'' {
-				i++
-			}
-			if i < n {
+			for i < n {
+				if raw[i] == '\\' && i+1 < n {
+					i += 2
+					continue
+				}
+				if raw[i] == '\'' {
+					if i+1 < n && raw[i+1] == '\'' {
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
 				i++
 			}
 			tokens = append(tokens, "?")

@@ -28,6 +28,10 @@ func TestNormalizeSQLAndFingerprints(t *testing.T) {
 		t.Fatalf("expected IN list collapse to match:\n  %s\n  %s", NormalizeSQL(inQ1), NormalizeSQL(inQ2))
 	}
 
+	escaped := "SELECT * FROM customers WHERE note = 'O''Reilly' AND tier = 2"
+	if got := NormalizeSQL(escaped); got != "SELECT * FROM customers WHERE note = ? AND tier = ?" {
+		t.Fatalf("escaped quote normalization failed: %s", got)
+	}
 }
 
 func TestDetectNPlusOneBurstsVsNormalQueries(t *testing.T) {
