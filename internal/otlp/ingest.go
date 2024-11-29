@@ -62,6 +62,9 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 				}
 
 				statusCode := spanStatusLabel(int(sp.Status.Code))
+				if statusCode == "UNSET" && httpStatus >= 500 {
+					statusCode = "ERROR"
+				}
 
 				events := make([]SpanEvent, 0, len(sp.Events))
 				for _, ev := range sp.Events {
