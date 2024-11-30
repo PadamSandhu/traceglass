@@ -106,7 +106,7 @@ func TestDecodeLogsRequest(t *testing.T) {
 			"scopeLogs": [{
 				"logRecords": [
 					{
-						"timeUnixNano": "1704740000015000000",
+						"observedTimeUnixNano": "1704740000015000000",
 						"severityNumber": 17,
 						"body": {"stringValue": "stock lock contention on sku-882"},
 						"traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -134,7 +134,7 @@ func TestDecodeLogsRequest(t *testing.T) {
 		t.Fatalf("expected ERROR severity from severityNumber 17, got %q", logs[0].Severity)
 	}
 	if logs[0].TimeUnixNano != 1704740000015000000 {
-		t.Fatalf("unexpected log timestamp, got %d", logs[0].TimeUnixNano)
+		t.Fatalf("expected fallback to observedTimeUnixNano, got %d", logs[0].TimeUnixNano)
 	}
 	if logs[0].Attributes["sku"] != "SKU-882" {
 		t.Fatalf("expected log attribute sku, got %+v", logs[0].Attributes)

@@ -132,6 +132,9 @@ func DecodeLogsRequest(r io.Reader) ([]NormalizedLog, error) {
 					continue
 				}
 				ts := uint64(rec.TimeUnixNano)
+				if ts == 0 {
+					ts = uint64(rec.ObservedTimeUnixNano)
+				}
 				sev := strings.ToUpper(strings.TrimSpace(rec.SeverityText))
 				if sev == "" {
 					sev = severityLabel(rec.SeverityNumber)
