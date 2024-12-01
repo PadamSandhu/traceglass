@@ -135,6 +135,9 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 
 	var walk func(sp otlp.NormalizedSpan, depth int)
 	walk = func(sp otlp.NormalizedSpan, depth int) {
+		if visited[sp.SpanID] {
+			return
+		}
 		visited[sp.SpanID] = true
 
 		childList := childrenMap[sp.SpanID]
