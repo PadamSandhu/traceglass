@@ -70,7 +70,27 @@ func ComputeServiceStats(analyses []*TraceAnalysis) []ServiceRouteStats {
 			recorded[k] = true
 		}
 
-
+		for _, sp := range tr.Spans {
+			if seenService[sp.ServiceName] {
+				continue
+			}
+			route := sp.HTTPRoute
+			if route == "" {
+				route = sp.Name
+			}
+			k := statKey{service: sp.ServiceName, route: route}
+			b, ok := buckets[k]
+			if !ok {
+				b = &bucket{}
+				buckets[k] = b
+			}
+			b.durationsMs = append(b.durationsMs, float64(sp.DurationNs)/1e6)
+			if sp.StatusCode == "ERROR" {
+				b.errors++
+			}
+			b.nPlusOneCount += warningCountsByService[sp.ServiceName]
+			seenService[sp.ServiceName] = true
+		}
 	}
 
 	out := make([]ServiceRouteStats, 0, len(buckets))
