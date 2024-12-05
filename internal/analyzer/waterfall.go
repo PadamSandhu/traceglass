@@ -68,6 +68,13 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 	analysis.Logs = logs
 
 	if len(rawSpans) == 0 {
+		analysis.RootService = logs[0].ServiceName
+		analysis.RootSpanName = "log-only-trace"
+		analysis.StartTimeUnixNano = logs[0].TimeUnixNano
+		analysis.EndTimeUnixNano = logs[len(logs)-1].TimeUnixNano
+		if analysis.EndTimeUnixNano >= analysis.StartTimeUnixNano {
+			analysis.DurationNs = analysis.EndTimeUnixNano - analysis.StartTimeUnixNano
+		}
 		return analysis
 	}
 
