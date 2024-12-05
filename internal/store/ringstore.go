@@ -134,6 +134,7 @@ func (s *RingStore) applyLogsLocked(logs []otlp.NormalizedLog) {
 		}
 		b := s.ensureBucketLocked(lg.TraceID)
 		b.logs = append(b.logs, lg)
+		b.cached = nil
 	}
 }
 
