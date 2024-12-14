@@ -93,7 +93,12 @@ export function WaterfallView({
                       width: `${bar.widthPct}%`,
                       backgroundColor: color,
                     }}
-                  />
+                  >
+                    <div
+                      className="timeline-self-fill"
+                      style={{ width: `${bar.selfWidthPct}%` }}
+                    />
+                  </div>
                   <span
                     className="timeline-duration-label"
                     style={{
