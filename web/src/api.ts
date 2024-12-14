@@ -49,9 +49,9 @@ export function computeBarGeometry(
     return { leftPct: 0, widthPct: 100, selfWidthPct: 100 };
   }
   const rawLeft = (span.offsetNs / traceDurationNs) * 100;
-  const leftPct = Math.max(0, rawLeft);
+  const leftPct = Math.max(0, Math.min(99.2, rawLeft));
   const rawWidth = (span.durationNs / traceDurationNs) * 100;
-  const widthPct = Math.max(1, rawWidth);
+  const widthPct = Math.max(0.8, Math.min(100 - leftPct, rawWidth));
   const selfWidthPct =
     span.durationNs > 0
       ? Math.max(0, Math.min(100, (span.selfTimeNs / span.durationNs) * 100))
