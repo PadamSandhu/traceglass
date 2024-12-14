@@ -174,8 +174,7 @@ func (s *RingStore) GetTrace(traceID string) (*analyzer.TraceAnalysis, bool) {
 	if !ok {
 		return nil, false
 	}
-	cleanID := strings.ToLower(strings.TrimSpace(traceID))
-	return s.analyzeBucketLocked(cleanID, b), true
+	return s.analyzeBucketLocked(strings.ToLower(strings.TrimSpace(traceID)), b), true
 }
 
 func (s *RingStore) ListTraces(filter TraceFilter) []TraceSummary {
@@ -189,7 +188,10 @@ func (s *RingStore) ListTraces(filter TraceFilter) []TraceSummary {
 	s.mu.Unlock()
 
 	sort.Slice(analyses, func(i, j int) bool {
-		return analyses[i].StartTimeUnixNano > analyses[j].StartTimeUnixNano
+		if analyses[i].StartTimeUnixNano != analyses[j].StartTimeUnixNano {
+			return analyses[i].StartTimeUnixNano > analyses[j].StartTimeUnixNano
+		}
+		return analyses[i].TraceID < analyses[j].TraceID
 	})
 
 	limit := filter.Limit
@@ -304,11 +306,6 @@ func collectServices(tr *analyzer.TraceAnalysis) []string {
 func containsService(services []string, target string) bool {
 	for _, svc := range services {
 		if strings.ToLower(svc) == target {
-			return true
-		}
-	}
-	for _, w := range tr.NPlusOneWarnings {
-		if strings.ToLower(w.FingerprintHash) == target || strings.Contains(strings.ToLower(w.NormalizedSQL), target) {
 			return true
 		}
 	}
