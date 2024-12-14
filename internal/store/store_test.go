@@ -74,6 +74,11 @@ func TestRingStoreEvictionAndFilters(t *testing.T) {
 		t.Fatalf("expected trace-3 with N+1, got %+v", nplusTraces)
 	}
 
+	sqlMatched := st.ListTraces(TraceFilter{SQLFingerprint: "inventory_stock"})
+	if len(sqlMatched) != 1 || sqlMatched[0].TraceID != "trace-3" {
+		t.Fatalf("expected sqlFingerprint match for trace-3, got %+v", sqlMatched)
+	}
+
 	slowMatched := st.ListTraces(TraceFilter{MinDurationMs: 65})
 	if len(slowMatched) != 1 || slowMatched[0].TraceID != "trace-3" {
 		t.Fatalf("expected minDurationMs=65 match for trace-3, got %+v", slowMatched)

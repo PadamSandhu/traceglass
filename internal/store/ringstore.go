@@ -307,12 +307,25 @@ func containsService(services []string, target string) bool {
 			return true
 		}
 	}
+	for _, w := range tr.NPlusOneWarnings {
+		if strings.ToLower(w.FingerprintHash) == target || strings.Contains(strings.ToLower(w.NormalizedSQL), target) {
+			return true
+		}
+	}
 	return false
 }
 
 func matchesSQLFingerprint(tr *analyzer.TraceAnalysis, target string) bool {
 	for _, sp := range tr.Spans {
 		if strings.ToLower(sp.SQLFingerprint) == target {
+			return true
+		}
+		if sp.NormalizedSQL != "" && strings.Contains(strings.ToLower(sp.NormalizedSQL), target) {
+			return true
+		}
+	}
+	for _, w := range tr.NPlusOneWarnings {
+		if strings.ToLower(w.FingerprintHash) == target || strings.Contains(strings.ToLower(w.NormalizedSQL), target) {
 			return true
 		}
 	}
