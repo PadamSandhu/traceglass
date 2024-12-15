@@ -138,7 +138,30 @@ function CorrelatedLogTimeline({
     <section className="logs-panel" aria-label="Correlated trace logs">
       <div className="logs-header">
         <h3>Correlated Logs ({logs.length})</h3>
-
+        {traceDurationNs > 0 && logs.length > 0 ? (
+          <div className="log-marker-strip">
+            {logs.map((lg, idx) => {
+              const leftPct = computeLogOffsetPct(
+                lg.timeUnixNano,
+                traceStartNs,
+                traceDurationNs
+              );
+              return (
+                <span
+                  key={`${lg.timeUnixNano}-${idx}`}
+                  className={clsx(
+                    "log-marker-dot",
+                    lg.severity === "ERROR" || lg.severity === "FATAL"
+                      ? "log-marker-err"
+                      : "log-marker-info"
+                  )}
+                  style={{ left: `${leftPct}%` }}
+                  title={`${lg.severity}: ${lg.body}`}
+                />
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       {logs.length === 0 ? (
