@@ -118,6 +118,7 @@ export function App({
       await clearAllTraces();
       setTraces([]);
       setActiveTrace(null);
+      setSelectedSpan(null);
       setStats([]);
       const h = await fetchHealth();
       setHealth(h);
