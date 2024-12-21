@@ -78,7 +78,11 @@ export function App({
             : list[0].traceId;
         const detail = await fetchTraceDetail(nextId);
         setActiveTrace(detail);
-        setSelectedSpan(detail.spans[0] ?? null);
+        setSelectedSpan((prev) =>
+          prev && detail.spans.some((s) => s.spanId === prev.spanId)
+            ? prev
+            : detail.spans[0] ?? null
+        );
       } else {
         setActiveTrace(null);
         setSelectedSpan(null);
