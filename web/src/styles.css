@@ -830,3 +830,8 @@ body {
   text-align: center;
 }
 
+@media (max-width: 1120px) {
+  .workspace-grid {
+    grid-template-columns: 1fr;
+  }
+}
