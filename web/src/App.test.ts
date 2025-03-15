@@ -275,6 +275,50 @@ describe("React SSR rendering of TraceGlass components", () => {
     expect(appServicesHtml).toContain("Per-Service &amp; Route Latency");
   });
 
+  it("renders clock skew, orphan indicators, and empty drawer states", () => {
+    const skewSpan: WaterfallSpan = {
+      ...sampleSpanSQL,
+      spanId: "skew-orphan-1",
+      clockSkewDetected: true,
+      skewOffsetNs: -3_000_000,
+      isOrphan: true,
+    };
+    const skewTrace: TraceAnalysis = {
+      ...sampleAnalysis,
+      hasClockSkew: true,
+      orphanCount: 1,
+      spans: [sampleSpanRoot, skewSpan],
+    };
+
+    const waterfallHtml = renderToString(
+      createElement(WaterfallView, {
+        trace: skewTrace,
+        selectedSpanId: skewSpan.spanId,
+        onSelectSpan: () => {},
+      })
+    );
+    expect(waterfallHtml).toContain("SKEW");
+    expect(waterfallHtml).toContain("ORPHAN");
+
+    const emptyDrawerHtml = renderToString(
+      createElement(SpanDetailDrawer, {
+        span: null,
+        logs: [],
+        onClose: () => {},
+      })
+    );
+    expect(emptyDrawerHtml).toContain("Select a span row to inspect");
+
+    const skewDrawerHtml = renderToString(
+      createElement(SpanDetailDrawer, {
+        span: skewSpan,
+        logs: [],
+        onClose: () => {},
+      })
+    );
+    expect(skewDrawerHtml).toContain("Clock skew detected");
+  });
+
   it("builds empty query string when no filters are active and handles zero trace duration", () => {
     expect(
       buildTraceQuery({
