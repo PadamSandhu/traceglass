@@ -275,6 +275,20 @@ describe("React SSR rendering of TraceGlass components", () => {
     expect(appServicesHtml).toContain("Per-Service &amp; Route Latency");
   });
 
+  it("builds empty query string when no filters are active and handles zero trace duration", () => {
+    expect(
+      buildTraceQuery({
+        service: "",
+        minDurationMs: "",
+        hasError: false,
+        hasNPlusOne: false,
+        sqlFingerprint: "",
+      })
+    ).toBe("");
+    const zeroGeom = computeBarGeometry(sampleSpanRoot, 0);
+    expect(zeroGeom).toEqual({ leftPct: 0, widthPct: 100, selfWidthPct: 100 });
+  });
+
   it("emits OTLP trace and log payloads from TraceClient", async () => {
     const requests: Array<{ url: string; body: string }> = [];
     const origFetch = globalThis.fetch;
