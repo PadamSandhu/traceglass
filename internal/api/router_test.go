@@ -170,3 +170,39 @@ func TestRouterEndToEndOTLPAndSearchAPI(t *testing.T) {
 	}
 }
 
+func TestRouterBadRequestsAndCORS(t *testing.T) {
+	st := store.NewRingStore(50, 3, nil)
+	srv := httptest.NewServer(NewRouter(st, ""))
+	defer srv.Close()
+
+	badTraceResp, err := http.Post(srv.URL+"/v1/traces", "application/json", bytes.NewBufferString("{bad"))
+	if err != nil {
+		t.Fatalf("post bad trace: %v", err)
+	}
+	badTraceResp.Body.Close()
+	if badTraceResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad trace payload, got %d", badTraceResp.StatusCode)
+	}
+
+	badLogResp, err := http.Post(srv.URL+"/v1/logs", "application/json", bytes.NewBufferString("{bad"))
+	if err != nil {
+		t.Fatalf("post bad log: %v", err)
+	}
+	badLogResp.Body.Close()
+	if badLogResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad log payload, got %d", badLogResp.StatusCode)
+	}
+
+	optReq, _ := http.NewRequest(http.MethodOptions, srv.URL+"/api/traces", nil)
+	optResp, err := http.DefaultClient.Do(optReq)
+	if err != nil {
+		t.Fatalf("options request: %v", err)
+	}
+	optResp.Body.Close()
+	if optResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 on OPTIONS preflight, got %d", optResp.StatusCode)
+	}
+	if optResp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("expected CORS header, got %q", optResp.Header.Get("Access-Control-Allow-Origin"))
+	}
+}
