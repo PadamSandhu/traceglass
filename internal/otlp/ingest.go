@@ -30,7 +30,7 @@ func DecodeTraceRequest(r io.Reader) ([]NormalizedSpan, error) {
 		return nil, ErrInvalidPayload
 	}
 
-	out := make([]NormalizedSpan, 0)
+	var out []NormalizedSpan
 	for _, rs := range req.ResourceSpans {
 		resAttrs := flattenAttributes(rs.Resource.Attributes)
 		svcName := resAttrs["service.name"]
@@ -174,7 +174,9 @@ func mergeAttributes(resourceAttrs map[string]string, spanKVs []KeyValue) map[st
 	}
 	m := make(map[string]string, len(resourceAttrs)+len(spanKVs))
 	for k, v := range resourceAttrs {
-		m[k] = v
+		if k != "service.name" {
+			m[k] = v
+		}
 	}
 	for _, kv := range spanKVs {
 		if kv.Key == "" {

@@ -134,7 +134,6 @@ func NewRouter(st *store.RingStore, staticDir string) http.Handler {
 					fileServer.ServeHTTP(w, req)
 					return
 				}
-				w.Header().Set("Cache-Control", "no-cache")
 				http.ServeFile(w, req, filepath.Join(staticDir, "index.html"))
 			})
 		}
