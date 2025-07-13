@@ -71,6 +71,7 @@ export class ActiveSpan {
   readonly parentSpanId?: string;
   readonly name: string;
   readonly kind: number;
+  private readonly startMono: bigint;
   private readonly startWall: bigint;
   private readonly attrs: Record<string, AttributeScalar>;
   private statusCode = 1;
@@ -89,6 +90,7 @@ export class ActiveSpan {
     this.name = name;
     this.kind = opts.kind ?? 1;
     this.startWall = nowUnixNano();
+    this.startMono = process.hrtime.bigint();
     this.attrs = { ...(opts.attributes ?? {}) };
     this.onEnd = onEnd;
   }
@@ -107,8 +109,8 @@ export class ActiveSpan {
   end(): RecordedSpan | null {
     if (this.ended) return null;
     this.ended = true;
-    const now = nowUnixNano();
-    const endWall = now > this.startWall ? now : this.startWall + 1_000n;
+    const elapsed = process.hrtime.bigint() - this.startMono;
+    const endWall = this.startWall + (elapsed > 0n ? elapsed : 1_000n);
     const span: RecordedSpan = {
       traceId: this.traceId,
       spanId: this.spanId,
