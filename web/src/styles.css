@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --bg: #0b1017;
-  --panel: #111824;
-  --panel-alt: #161f2e;
-  --border: #223044;
-  --text: #e2e8f0;
-  --muted: #8b9bb4;
-  --accent: #38bdf8;
+  --bg: #0f1117;
+  --panel: #181b22;
+  --panel-alt: #1f242e;
+  --border: #2b313e;
+  --text: #e6e9ef;
+  --muted: #939bb0;
+  --accent: #6e9fff;
   --crit: #f97316;
   --warn: #eab308;
   --err: #ef4444;
@@ -52,14 +52,20 @@ body {
 }
 
 .brand-name {
+  font-family: var(--mono);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: -0.01em;
 }
 
 .brand-sub {
+  font-family: var(--mono);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
 }
 
 .nav-tabs {

@@ -1,7 +1,7 @@
 .PHONY: build run test test-go test-web dev-web seed clean
 
 build:
-	cd web && npm install --no-package-lock && npm run build
+	cd web && npm install && npm run build
 	mkdir -p bin
 	go build -o bin/traceglass ./cmd/traceglass
 

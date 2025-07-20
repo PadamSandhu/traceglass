@@ -1,0 +1,19 @@
+direction: right
+
+otlp: "OTLP/HTTP Ingest\n:4318\n/v1/traces · /v1/logs"
+wal: "JSONL WAL" {
+  shape: queue
+}
+ring: "In-Memory\nRingStore"
+analyzer: "Critical-Path &\nN+1 SQL Analyzer" {
+  shape: package
+}
+stats: "Latency Stats\np50 / p95 / p99"
+ui: "React\nWaterfall UI"
+
+otlp -> wal: "append"
+wal -> ring: "index"
+ring -> analyzer: "spans"
+ring -> stats: "durations"
+analyzer -> ui: "highlights"
+stats -> ui: "percentiles"

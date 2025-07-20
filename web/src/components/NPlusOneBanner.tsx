@@ -7,7 +7,7 @@ export interface NPlusOneBannerProps {
 }
 
 export function NPlusOneBanner({ warnings, onInspectSpan }: NPlusOneBannerProps) {
-  if (warnings.length === 0) {
+  if (!warnings || warnings.length === 0) {
     return null;
   }
 

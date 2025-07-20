@@ -228,7 +228,9 @@ func AnalyzeTrace(traceID string, rawSpans []otlp.NormalizedSpan, rawLogs []otlp
 	analysis.ErrorCount = errorCount
 	analysis.HasError = errorCount > 0
 	analysis.HasNPlusOne = len(warnings) > 0
-	analysis.NPlusOneWarnings = warnings
+	if warnings != nil {
+		analysis.NPlusOneWarnings = warnings
+	}
 	analysis.Spans = ordered
 
 	return analysis

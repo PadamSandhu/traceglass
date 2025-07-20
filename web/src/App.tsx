@@ -150,20 +150,8 @@ export function App({
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <svg
-            className="brand-mark"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect x="2" y="4" width="14" height="4" rx="1.5" fill="#38bdf8" />
-            <rect x="6" y="10" width="16" height="4" rx="1.5" fill="#34d399" />
-            <rect x="4" y="16" width="11" height="4" rx="1.5" fill="#fb923c" />
-          </svg>
           <span className="brand-name">TraceGlass</span>
-          <span className="brand-sub">OTLP Waterfall &amp; SQL Profiler</span>
+          <span className="brand-sub">otlp/http</span>
         </div>
 
         <nav className="nav-tabs" aria-label="Primary views">
