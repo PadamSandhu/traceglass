@@ -42,6 +42,7 @@ func main() {
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           api.NewRouter(st, *staticDir),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
